@@ -106,6 +106,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   const at0 = st().phase.at;
   a.$('rwPlay').click(); await sleep(60);
   check(st().phase.at > at0 && a.$('rwPlay').disabled, 'replay: the TV plays it again, the phone waits again');
+  check(dbg().game.cues().map(c => c.label).join() === 'zurueck' && /Rückwärts nochmal/.test(a.$('rwPlay').textContent) && /Nochmal rückwärts/.test(a.$('rwSub').textContent), 'heard again: only backwards, and the phone says so');
   others[0].send({ t: 'rwPlay' }); others[0].send({ t: 'rwAgain' }); others[0].send({ t: 'rwDone' }); await sleep(30);
   check(st().phase.kind === 'listen', 'the others cannot press the player\'s buttons');
   await idle();

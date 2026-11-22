@@ -4,13 +4,15 @@
 //   live   Mic.start({ onEnd, onError }) / Mic.stop()   nimmt direkt auf, höchstens Mic.MAX_MS lang
 //   Datei  Mic.fileInput({ kind, onStart, onClip, onError })   ein verstecktes Datei-Feld; .click() öffnet die
 //          Aufnahme-App des Handys (kind 'audio') oder die Kamera für ein kurzes Video (kind 'video'), aus dem
-//          der Ton gelesen wird. Geht auch im Heim-WLAN über http.
+//          der Ton gelesen wird. Geht auch im Heim-WLAN über http. iPhone-Videos (.mov) kann Safari nicht direkt
+//          lesen: dann wird die Tonspur mit core/movaudio.js ausgepackt und neu verpackt (vorher laden).
 // Beide liefern { x: Float32Array, rate }: rohe Samples, ungeschnitten.
 (function () {
   'use strict';
   const WHY = { NotAllowedError: 'Das Mikrofon ist nicht erlaubt.', NotFoundError: 'Kein Mikrofon gefunden.', NotReadableError: 'Das Mikrofon ist gerade belegt.',
     SecurityError: 'Der Browser sperrt das Mikrofon.', EncodingError: 'Der Browser kann diese Aufnahme nicht lesen.' };
   const why = (e) => WHY[e && e.name] || 'Die Aufnahme hat nicht geklappt.';
+  const reason = (e) => !e ? 'Fehler' : String(e.name && e.name !== 'Error' ? e.name : e.message || 'Fehler').slice(0, 60);
   let ctx = null, rec = null;
 
   const Mic = {
@@ -47,12 +49,34 @@
     },
     stop() { if (rec) { const r = rec; rec = null; r.end(); } },
 
+    // Liest eine aufgenommene Datei. Das Format des Handys versteht decodeAudioData meistens; ein iPhone-Video
+    // (QuickTime .mov) nicht. Bei MP4/MOV wird darum auch die ausgepackte Tonspur versucht, als .m4a und als ADTS.
+    // Klappt nichts, steht in error.detail, was versucht wurde und woran es lag: das zeigt das Handy an.
     async decodeFile(file) {
       const data = file.arrayBuffer ? await file.arrayBuffer() : await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsArrayBuffer(file); });
-      const buf = await new Promise((ok, no) => { const p = Mic.audio().decodeAudioData(data, ok, no); if (p && p.catch) p.catch(no); });
-      const x = new Float32Array(buf.length);
-      for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) x[i] += d[i] / buf.numberOfChannels; }
-      return { x, rate: buf.sampleRate };
+      const MA = window.MovAudio, iso = !!MA && MA.looksLike(data), tries = [], why = [];
+      const raw = { name: 'direkt', bytes: () => data.slice(0) };          // decodeAudioData gibt den Puffer nicht zurück
+      if (iso) {
+        let track = null;
+        try { track = MA.extract(data); } catch (e) { why.push('Tonspur: ' + e.message); }
+        if (track) tries.push({ name: 'm4a', bytes: () => MA.toM4A(track).buffer }, { name: 'adts', bytes: () => MA.toADTS(track).buffer });
+      }
+      // QuickTime zuerst auf dem Weg, der auf dem iPhone geht; alles andere zuerst so, wie es kommt
+      if (iso && MA.brand(data) === 'qt  ') tries.push(raw); else tries.unshift(raw);
+      for (const t of tries) {
+        try {
+          const bytes = t.bytes();
+          const buf = await new Promise((ok, no) => { const p = Mic.audio().decodeAudioData(bytes, ok, no); if (p && p.catch) p.catch(no); });
+          if (!buf || buf.length < buf.sampleRate * 0.05) throw { name: 'leer' };
+          const x = new Float32Array(buf.length);
+          for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) x[i] += d[i] / buf.numberOfChannels; }
+          return { x, rate: buf.sampleRate };
+        } catch (e) { why.push(t.name + ': ' + reason(e)); }
+      }
+      const kb = Math.round((data.byteLength || 0) / 1024);
+      const err = new Error('decode'); err.name = 'EncodingError';
+      err.detail = (file.type || 'ohne Typ') + ', ' + (kb > 2048 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB') + (iso ? ', ' + (MA.brand(data) || 'mp4').trim() : '') + ' · ' + why.join(' · ');
+      throw err;
     },
     fileInput(o) {
       const inp = document.createElement('input');
@@ -65,7 +89,10 @@
         if (!file) return;
         if (o.onStart) o.onStart();
         try { o.onClip(await Mic.decodeFile(file)); }
-        catch (e) { o.onError(e && e.name === 'EncodingError' ? WHY.EncodingError : 'Die Aufnahme konnte nicht gelesen werden.'); }
+        catch (e) {
+          const msg = e && e.name === 'EncodingError' ? WHY.EncodingError : 'Die Aufnahme konnte nicht gelesen werden.';
+          o.onError(msg + ' (' + (e && e.detail || reason(e)) + ')');      // das Kleingedruckte hilft bei der Fehlersuche
+        }
       });
       return inp;
     }

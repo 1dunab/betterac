@@ -88,6 +88,9 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(sp.shown('rwDone') && sp.$('rwDone').disabled && sp.$('rwPlay').disabled, 'the speaker\'s "go" waits until the TV has played it');
   await idle();
   check(!sp.$('rwDone').disabled && /Los/.test(sp.$('rwDone').textContent) && !sp.$('rwPlay').disabled && sp.shown('rwAgain'), 'then the speaker can replay, say it again, or start');
+  sp.$('rwPlay').click(); await sleep(60);
+  check(dbg().game.cues().map(c => c.label + c.rev).join() === 'zuruecktrue' && sp.$('rwDone').disabled, 'hear it again: only the backwards part, "go" waits for it');
+  await idle();
   rest[0].send({ t: 'rwDone' }); await sleep(30);
   check(st().phase.kind === 'listen', 'nobody else can start');
   sp.$('rwDone').click(); await sleep(60);
@@ -124,6 +127,8 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
 
   // ---- the result, and round two ----
   check(st().phase.kind === 'result' && st().score[it.id] === 9, 'after the last one: the result, applause is the score');
+  check(dbg().game.cues().length === st().phase.items.length && dbg().game.cues().every(c => c.rev && c.label === 'zugabe') && dbg().game.cues().pop().by === it.id, 'the encore: every imitation backwards once more, the favourite last');
+  check(all.every(p => /nochmal alle/.test(p.$('rwSub').textContent)), 'the phones point to the TV');
   check(/meisten Applaus/.test(owner.$('rwText').textContent) && fans.every(p => /für dich/.test(p.$('rwText').textContent)), 'the phones tell who got the most');
   p2.send({ t: 'rwNext' }); await sleep(30);
   check(st().phase.kind === 'result', 'a guest cannot move on');

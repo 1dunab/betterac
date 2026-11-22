@@ -81,11 +81,15 @@ const mk = (cfg, ids, seed) => { const g = R.create({ ids: ids || [1, 2, 3], cfg
   ok(g.busy(1000 + g.total() - 1) && !g.busy(1000 + g.total()), 'busy until the last sound is over');
   ok(g.view(p, 1500).busy && g.view(p, 1500).busyMs === g.total() - 500, 'the phone knows how long the TV is still playing');
   ok(!g.replay(p, 1500), 'no replay while it plays'); ok(!g.replay(other, 9000), 'and not by somebody else');
-  ok(g.replay(p, 9000) && st.phase.at === 9000 && g.playing(9000 + R.LISTEN_IN + 1) === 'vor', 'replay starts the sequence again');
+  ok(g.replay(p, 9000) && st.phase.at === 9000 && g.playing(9000 + R.LISTEN_IN + 1) === 'zurueck', 'replay: straight to the backwards part');
+  eq(g.cues().map(c => c.label + ':' + c.ref + ':' + c.rev).join(' '), 'zurueck:11:true', 'heard again: backwards only, forwards is known');
+  eq(g.total(), R.LISTEN_IN + 800, 'so it is over sooner');
+  ok(g.view(p, 9000).backOnly && !g.view(p, 9000 + g.total()).busy, 'the phone knows it is the backwards part only');
   // say it again
   const back = g.again(p, 12000);
   ok(back.ok && back.old === 11 && st.phase.kind === 'say' && st.phase.word === st.turns[0].word, 'not happy with the word: say it again, the old recording goes');
   g.clip(p, 12, 900, 13000);
+  ok(g.cues().map(c => c.label).join() === 'vor,zurueck' && !g.view(p, 13000).backOnly, 'a new recording of the word: forwards and backwards again');
   // recording B → reveal: the result, then the original
   ok(g.clip(p, 13, 1000, 20000).ok, 'recording B');
   eq(st.phase.kind, 'reveal', 'the reveal'); eq(st.phase.tries, 1, 'first try');
@@ -95,6 +99,7 @@ const mk = (cfg, ids, seed) => { const g = R.create({ ids: ids || [1, 2, 3], cfg
   ok(!g.clip(p, 99, 500, 20500).ok, 'no third recording');
   const retry = g.again(p, 30000);
   ok(retry.ok && retry.old === 13 && st.phase.kind === 'listen' && st.phase.a === 12, 'try again: back to listening, the word stays');
+  eq(g.cues().map(c => c.label + ':' + c.rev).join(), 'zurueck:true', 'trying again: the word is known, backwards only');
   g.clip(p, 14, 950, 31000);
   eq(st.phase.tries, 2, 'second try');
   ok(!g.done(other, 32000), 'only the player says when they are done');
@@ -203,6 +208,7 @@ const mkAll = (cfg, ids, seed) => { const g = R.create({ ids: ids || [1, 2, 3], 
   const end = 1000 + g.total();
   ok(!g.done(others[0], end) && !g.replay(others[0], end) && !g.again(others[0], end).ok, 'replay, again and "go" are the speaker\'s');
   ok(g.replay(sp, end) && st.phase.at === end, 'the speaker lets everybody hear it again');
+  ok(g.cues().map(c => c.label + c.rev).join() === 'zuruecktrue' && g.view(others[0], end).backOnly, 'only backwards this time');
   const back = g.again(sp, end + 5000);
   ok(back.ok && back.old === 10 && st.phase.kind === 'say', 'or says the word again');
   g.clip(sp, 11, 800, end + 6000);
@@ -241,7 +247,13 @@ const mkAll = (cfg, ids, seed) => { const g = R.create({ ids: ids || [1, 2, 3], 
   g.skip(t1 + 9000); eq(st.phase.i, 2, 'the host can hurry');
   g.skip(t1 + 9001);
   // the result
-  ok(st.phase.kind === 'result' && g.cues().map(c => c.label + c.ref + c.rev).join() === 'original11false', 'after the last one: the original once more');
+  ok(st.phase.kind === 'result', 'after the last one: the result');
+  const third = st.phase.items[2], order = [third, second, it], enc = g.cues();
+  eq(enc.map(c => c.label + c.by + c.rev).join(), order.map(x => 'zugabe' + x.id + 'true').join(), 'the encore: every imitation backwards once more, least applause first');
+  ok(enc.every((c, i) => c.ref === order[i].ref && c.dur === order[i].dur) && !enc.some(c => c.ref === 11), 'their recordings, not the original');
+  ok(enc[0].at === R.RESULT_IN && enc[1].at === R.RESULT_IN + third.dur + R.RESULT_GAP && enc[2].at === enc[1].at + second.dur + R.RESULT_GAP, 'one after the other');
+  eq(g.total(), enc[2].at + it.dur + R.RESULT_MS, 'then time to look at the bars');
+  ok(g.cue(st.phase.at + enc[1].at + 1).by === second.id && g.cue(st.phase.at + enc[1].at - 1) === null, 'the TV knows whose one is on');
   ok(st.score[it.id] === R.CLAP_MAX && st.score[second.id] === 2, 'applause is the score');
   ok(g.view(it.id, 0).best && g.view(it.id, 0).claps === R.CLAP_MAX && !g.view(second.id, 0).best && g.view(second.id, 0).claps === 2, 'the phones know their applause and who got the most');
   const t2 = st.phase.at;

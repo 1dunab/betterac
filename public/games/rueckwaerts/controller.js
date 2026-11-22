@@ -107,7 +107,7 @@
     } else if (d.phase === 'listen') {
       if (d.mine) {
         head = wait ? '👂 Hör gut zu …' : all ? '👂 Haben es alle gehört?' : '🎤 Jetzt du: sprich das Rückwärts-Wort nach';
-        sub = wait ? 'Erst vorwärts, dann rückwärts.' : all ? 'Dann gib das Startzeichen.' : 'So genau, wie du kannst. Auch die Melodie.';
+        sub = wait ? (d.backOnly ? 'Nochmal rückwärts.' : 'Erst vorwärts, dann rückwärts.') : all ? 'Dann gib das Startzeichen.' : 'So genau, wie du kannst. Auch die Melodie.';
         play = true; againText = '↩ Wort neu aufnehmen';
         if (all) doneText = '🎤 Los, alle sprechen nach!'; else recText = '🎤 Nachsprechen';
       } else { head = all ? '👂 Hör gut zu …' : '📺 ' + d.curName + ' ist dran'; sub = all ? 'Gleich sprichst du das Rückwärts-Wort nach.' : d.soon ? 'Du bist gleich dran!' : (d.nextNames.length ? 'Danach: ' + d.nextNames.join(', ') : ''); }
@@ -127,7 +127,7 @@
       nextText = '⏭ Weiter';
     } else if (d.phase === 'result') {
       head = d.claps === null ? '👏 Applaus!' : d.best ? '👑 Du hattest den meisten Applaus!' : '👏 ' + d.claps + ' für dich';
-      sub = d.best ? d.claps + ' 👏' : 'Gleich kommt das nächste Wort.';
+      sub = (d.best ? d.claps + ' 👏 · ' : '') + 'Am Fernseher laufen nochmal alle Versuche.';
       nextText = '⏭ Weiter';
     } else if (d.phase === 'recap') { head = '🎬 Die Show'; sub = d.i + ' von ' + d.n + ' · ' + d.curName + (d.word ? ': ' + d.word : ''); nextText = '⏭ Weiter'; }
     else if (d.phase === 'vote') {
@@ -150,6 +150,7 @@
     $('rwAlt').textContent = other === 'video' ? 'Klappt nicht? Als kurzes Video aufnehmen' : 'Klappt nicht? Mit der Ton-App aufnehmen';
     show('rwClap', d.phase === 'show' && !!d.canClap);
     show('rwPlay', play); $('rwPlay').disabled = wait;
+    $('rwPlay').textContent = d.phase === 'listen' ? '◀ Rückwärts nochmal hören' : '▶ Nochmal hören';      // vorwärts hat man es schon gehört
     show('rwAgain', !!againText && !on); $('rwAgain').textContent = againText;
     show('rwDone', !!doneText); $('rwDone').textContent = doneText; $('rwDone').disabled = wait && d.phase === 'listen';   // "los" only once everybody has heard it
     $('rwOpts').innerHTML = opts; $('rwOpts').style.display = opts ? 'flex' : 'none';

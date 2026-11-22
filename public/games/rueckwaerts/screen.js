@@ -115,8 +115,8 @@ registerGame({ key: 'rueckwaerts', screen: function () {
     }
     if (ph.word) text(c, ph.word, W / 2, 150, 30, 'rgba(255,255,255,.85)', 'bold', W - 80);
     if (ph.kind === 'listen') {
-      const pv = played('vor', now), pr = played('zurueck', now), back = pr !== null;
-      text(c, play === 'vor' ? '▶ So klingt es vorwärts …' : play === 'zurueck' ? '◀ … und so rückwärts!' : busy ? '…' : '🎤 ' + who + ', sprich das Rückwärts-Wort nach!', W / 2, 215, 30, back ? '#ffd60a' : '#fff', 'bold', W - 60);
+      const pv = played('vor', now), pr = played('zurueck', now), back = pr !== null || !!ph.again;      // heard again: backwards only
+      text(c, play === 'vor' ? '▶ So klingt es vorwärts …' : play === 'zurueck' ? (ph.again ? '◀ Nochmal rückwärts …' : '◀ … und so rückwärts!') : busy ? '…' : '🎤 ' + who + ', sprich das Rückwärts-Wort nach!', W / 2, 215, 30, back ? '#ffd60a' : '#fff', 'bold', W - 60);
       wave(c, ph.a, back, 80, 260, W - 160, 170, back ? '#ffd60a' : color, back ? pr : pv);
       if (back && ph.word) text(c, '„' + backwards(ph.word) + '“', W / 2, 480, 44, '#ffd60a', 'bold', W - 80);
     } else {
@@ -150,9 +150,9 @@ registerGame({ key: 'rueckwaerts', screen: function () {
       else { text(c, 'Sag ein Wort oder einen kurzen Satz', W / 2, 250, 44, '#fff', 'bold', W - 80); }
       text(c, 'Gleich sprechen es alle rückwärts nach.', W / 2, 400, 22, 'rgba(255,255,255,.7)', 'normal');
     } else if (ph.kind === 'listen') {
-      const pv = played('vor', now), pr = played('zurueck', now), back = pr !== null;
+      const pv = played('vor', now), pr = played('zurueck', now), back = pr !== null || !!ph.again;
       if (ph.word) text(c, ph.word, W / 2, 110, 36, 'rgba(255,255,255,.9)', 'bold', W - 80);
-      text(c, play === 'vor' ? '▶ So klingt es vorwärts …' : play === 'zurueck' ? '◀ … und so rückwärts!' : busy ? '…' : '👂 Alle gehört? ' + who + ' gibt am Handy das Startzeichen.', W / 2, 190, 28, back && busy ? '#ffd60a' : '#fff', 'bold', W - 60);
+      text(c, play === 'vor' ? '▶ So klingt es vorwärts …' : play === 'zurueck' ? (ph.again ? '◀ Nochmal rückwärts …' : '◀ … und so rückwärts!') : busy ? '…' : '👂 Alle gehört? ' + who + ' gibt am Handy das Startzeichen.', W / 2, 190, 28, back && busy ? '#ffd60a' : '#fff', 'bold', W - 60);
       wave(c, ph.a, back, 80, 240, W - 160, 170, back ? '#ffd60a' : color, back ? pr : pv);
       if (back && ph.word) text(c, '„' + backwards(ph.word) + '“', W / 2, 462, 44, '#ffd60a', 'bold', W - 80);
     } else if (ph.kind === 'rec') {
@@ -177,13 +177,18 @@ registerGame({ key: 'rueckwaerts', screen: function () {
       hands.forEach(h => { const k = (now - h.at) / 1100; c.globalAlpha = 1 - k; text(c, '👏', h.x, 380 - k * 190, 40); });
       c.globalAlpha = 1;
     } else if (ph.kind === 'result') {
+      // the encore: every imitation once more, backwards, least applause first. The wave shows the one on (or the last one)
       const rows = ph.items.slice().sort((a, b) => b.total - a.total), top = Math.max(1, rows[0].total);
-      text(c, play === 'original' || played('original', now) === null ? '▶ Und so klang das Original' : 'Applaus für „' + (ph.word || 'das Wort von ' + who) + '“', W / 2, 96, 30, '#fff', 'bold', W - 80);
-      wave(c, ph.a, false, 180, 130, 600, 90, color, played('original', now));
+      const t = now - ph.at, cues = game.cues(), q = game.cue(now), last = cues.filter(x => t >= x.at).pop() || null;
+      const encore = cues.length > 0 && t < cues[cues.length - 1].at + cues[cues.length - 1].dur;
+      text(c, q ? '🔁 Nochmal: ' + nm(q.by) : encore ? '🔁 Nochmal alle Versuche …' : 'Applaus für „' + (ph.word || 'das Wort von ' + who) + '“', W / 2, 96, 30, q ? col(q.by) : '#fff', 'bold', W - 80);
+      if (last) wave(c, last.ref, true, 180, 130, 600, 90, '#ffd60a', q ? (t - q.at) / q.dur : 1);
+      else { rr(c, 180, 130, 600, 90, 14); c.fillStyle = 'rgba(255,255,255,.05)'; c.fill(); }
       const lh = Math.min(48, 300 / rows.length);
       rows.slice(0, 8).forEach((it, i) => {
-        const y = 256 + i * lh, w = 380 * it.total / top;
-        c.textAlign = 'right'; text(c, (it.total && it.total === rows[0].total ? '👑 ' : '') + nm(it.id), 330, y, Math.min(24, lh * 0.55), col(it.id), 'bold', 280);
+        const y = 256 + i * lh, w = 380 * it.total / top, on = !!q && q.by === it.id;
+        if (on) { rr(c, 60, y - lh * 0.46, W - 120, lh * 0.92, 10); c.fillStyle = 'rgba(255,214,10,.16)'; c.fill(); }
+        c.textAlign = 'right'; text(c, (on ? '🔊 ' : '') + (it.total && it.total === rows[0].total ? '👑 ' : '') + nm(it.id), 330, y, Math.min(24, lh * 0.55), col(it.id), 'bold', 280);
         rr(c, 346, y - lh * 0.3, Math.max(8, w), lh * 0.6, 8); c.fillStyle = col(it.id); c.fill();
         c.textAlign = 'left'; text(c, '👏 ' + it.total, 356 + Math.max(8, w), y, Math.min(22, lh * 0.5));
       });

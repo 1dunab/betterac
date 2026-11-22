@@ -3,16 +3,18 @@
 // its length; the screen keeps the samples. Time comes in from outside, in milliseconds.
 //
 // A turn:  say     the player speaks the word                       → recording A
-//          listen  the TV plays A forwards, then backwards; the player imitates the backwards sound → recording B
+//          listen  the TV plays A forwards, then backwards (heard again: backwards only); the player imitates the
+//                  backwards sound → recording B
 //          reveal  the TV plays B backwards (that should sound like the word), then A again to compare
 // After all turns: recap (every original and its result once more), vote (if scoring is on), over.
 //
 // That is the mode "jeder sein Wort" (einzeln). In the mode "alle dasselbe Wort" (alle) a round goes:
 //          say     one player, a different one each round, speaks the word
-//          listen  the TV plays it forwards and backwards; the speaker says when everybody is ready
+//          listen  the TV plays it forwards and backwards (heard again: backwards only); the speaker says when
+//                  everybody is ready
 //          rec     everybody imitates the backwards sound: all at once, or one after the other (reihum)
 //          show    one imitation after the other is played backwards; the others clap on their phones
-//          result  the original once more, and who got how much applause
+//          result  every imitation once more, played backwards, least applause first; and who got how much
 (function (root) {
   // ---- tunables: the pauses around what the TV plays, in ms ----
   const LISTEN_IN = 500, LISTEN_MID = 700;      // before the original / between original and its reverse
@@ -24,12 +26,21 @@
   const REC_MS = 45000, REC_GRACE = 2000;       // everybody at once: time for all / after the last one has delivered
   const TURN_MS = 30000;                        // one after the other: time per player
   const SHOW_IN = 700, CLAP_MS = 3500;          // pause before an imitation / time to clap after it
-  const RESULT_IN = 900, RESULT_MS = 5000;
+  const RESULT_IN = 900, RESULT_GAP = 600, RESULT_MS = 4000;   // before the encore / between its parts / after it
   const CLAP_MAX = 20;                          // taps that count, per player and imitation
   const LEVELS = ['leicht', 'mittel', 'schwer'];
 
   function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  // listen: the first time forwards, then backwards; whoever asks to hear it again only needs the backwards part
+  function listenCues(ph) {
+    const back = { at: LISTEN_IN, ref: ph.a, rev: true, dur: ph.durA, label: 'zurueck' };
+    if (ph.again) return [back];
+    back.at = LISTEN_IN + ph.durA + LISTEN_MID;
+    return [{ at: LISTEN_IN, ref: ph.a, rev: false, dur: ph.durA, label: 'vor' }, back];
+  }
+  // the cue that is sounding at this moment, or null
+  const cueAt = (cues, t) => cues.find(x => t >= x.at && t < x.at + x.dur) || null;
 
   function create(o) {
     const c = o.cfg || {};
@@ -81,14 +92,15 @@
       cues() {
         const ph = st.phase;
         if (!ph) return [];
-        if (ph.kind === 'listen') return [{ at: LISTEN_IN, ref: ph.a, rev: false, dur: ph.durA, label: 'vor' }, { at: LISTEN_IN + ph.durA + LISTEN_MID, ref: ph.a, rev: true, dur: ph.durA, label: 'zurueck' }];
+        if (ph.kind === 'listen') return listenCues(ph);
         if (ph.kind === 'reveal') return [{ at: DRUM, ref: ph.b, rev: true, dur: ph.durB, label: 'ergebnis' }, { at: DRUM + ph.durB + COMPARE, ref: ph.a, rev: false, dur: ph.durA, label: 'original' }];
         if (ph.kind === 'recap') { const r = st.results[ph.i]; return [{ at: RECAP_IN, ref: r.a, rev: false, dur: r.durA, label: 'original' }, { at: RECAP_IN + r.durA + RECAP_MID, ref: r.b, rev: true, dur: r.durB, label: 'ergebnis' }]; }
         return [];
       },
       total() { const q = game.cues(), last = q[q.length - 1]; return last ? last.at + last.dur + (st.phase.kind === 'recap' ? RECAP_OUT : 0) : 0; },
       busy(now) { return now < st.phase.at + game.total(); },
-      playing(now) { const t = now - st.phase.at, q = game.cues().find(x => t >= x.at && t < x.at + x.dur); return q ? q.label : null; },
+      playing(now) { const q = game.cue(now); return q ? q.label : null; },
+      cue(now) { return st.phase ? cueAt(game.cues(), now - st.phase.at) : null; },
 
       // a recording of the player whose turn it is. `dur` in ms. Returns the handle it replaces, if any
       clip(id, ref, dur, now) {
@@ -103,13 +115,14 @@
         const ph = st.phase;
         if (!ph || ph.id !== id) return { ok: false };
         if (ph.kind === 'listen') { const old = ph.a; set({ kind: 'say', id, word: ph.word, round: ph.round, at: now, tries: ph.tries }); return { ok: true, old }; }
-        if (ph.kind === 'reveal') { const old = ph.b; set({ kind: 'listen', id, word: ph.word, round: ph.round, a: ph.a, durA: ph.durA, at: now, tries: ph.tries }); return { ok: true, old }; }
+        if (ph.kind === 'reveal') { const old = ph.b; set({ kind: 'listen', id, word: ph.word, round: ph.round, a: ph.a, durA: ph.durA, at: now, tries: ph.tries, again: true }); return { ok: true, old }; }
         return { ok: false };
       },
       // hear it once more, once the TV has finished
       replay(id, now) {
         const ph = st.phase;
         if (!ph || ph.id !== id || (ph.kind !== 'listen' && ph.kind !== 'reveal') || game.busy(now)) return false;
+        if (ph.kind === 'listen') ph.again = true;
         ph.at = now; st.rev++;
         return true;
       },
@@ -173,6 +186,7 @@
           v.cur = ph.id; v.mine = ph.id === id; v.word = ph.word; v.tries = ph.tries; v.busy = ph.kind !== 'say' && game.busy(now);
           v.canRec = v.mine && ph.kind !== 'reveal';
           v.busyMs = ph.kind !== 'say' ? Math.max(0, ph.at + game.total() - now) : 0;
+          if (ph.kind === 'listen') v.backOnly = !!ph.again;
           const coming = st.turns.slice(st.t + 1).filter(t => st.players.includes(t.id));
           v.left = coming.length; v.next = coming.slice(0, 3).map(t => t.id);
         } else if (ph.kind === 'recap') { const r = st.results[ph.i]; v.i = ph.i + 1; v.n = st.results.length; v.cur = r.id; v.word = r.word; v.mine = r.id === id; }
@@ -218,7 +232,9 @@
       const ph = st.phase;
       if (++ph.i < ph.items.length) { ph.at = now; st.rev++; return; }
       if (cfg.wertung) ph.items.forEach(it => { st.score[it.id] = (st.score[it.id] || 0) + it.total; });
-      set({ kind: 'result', id: ph.id, word: ph.word, round: ph.round, a: ph.a, durA: ph.durA, items: ph.items, at: now });
+      // the encore: least applause first, so the favourite comes last
+      const encore = ph.items.slice().sort((a, b) => a.total - b.total);
+      set({ kind: 'result', id: ph.id, word: ph.word, round: ph.round, a: ph.a, durA: ph.durA, items: ph.items, encore, at: now });
     }
     const allIn = (ph) => st.players.length > 0 && st.players.every(id => ph.clips[id]);
 
@@ -228,14 +244,15 @@
       cues() {
         const ph = st.phase;
         if (!ph) return [];
-        if (ph.kind === 'listen') return [{ at: LISTEN_IN, ref: ph.a, rev: false, dur: ph.durA, label: 'vor' }, { at: LISTEN_IN + ph.durA + LISTEN_MID, ref: ph.a, rev: true, dur: ph.durA, label: 'zurueck' }];
+        if (ph.kind === 'listen') return listenCues(ph);
         if (ph.kind === 'show') { const it = ph.items[ph.i]; return [{ at: SHOW_IN, ref: it.ref, rev: true, dur: it.dur, label: 'ergebnis' }]; }
-        if (ph.kind === 'result') return [{ at: RESULT_IN, ref: ph.a, rev: false, dur: ph.durA, label: 'original' }];
+        if (ph.kind === 'result') { let at = RESULT_IN; return ph.encore.map(it => { const q = { at, ref: it.ref, rev: true, dur: it.dur, label: 'zugabe', by: it.id }; at += it.dur + RESULT_GAP; return q; }); }
         return [];
       },
       total() { const q = game.cues(), last = q[q.length - 1], k = st.phase.kind; return last ? last.at + last.dur + (k === 'show' ? CLAP_MS : k === 'result' ? RESULT_MS : 0) : 0; },
       busy(now) { return now < st.phase.at + game.total(); },
-      playing(now) { const t = now - st.phase.at, q = game.cues().find(x => t >= x.at && t < x.at + x.dur); return q ? q.label : null; },
+      playing(now) { const q = game.cue(now); return q ? q.label : null; },
+      cue(now) { return st.phase ? cueAt(game.cues(), now - st.phase.at) : null; },
 
       clip(id, ref, dur, now) {
         const ph = st.phase;
@@ -259,7 +276,7 @@
       replay(id, now) {
         const ph = st.phase;
         if (!ph || ph.kind !== 'listen' || ph.id !== id || game.busy(now)) return false;
-        ph.at = now; st.rev++;
+        ph.again = true; ph.at = now; st.rev++;
         return true;
       },
       // the speaker: everybody has heard it, record now
@@ -318,7 +335,7 @@
         if (ph.kind === 'over') { v.score = st.score[id] || 0; v.won = game.winners().includes(id); return v; }
         v.cur = ph.id; v.word = ph.word; v.mine = ph.id === id;
         if (ph.kind === 'say') v.canRec = v.mine;
-        else if (ph.kind === 'listen') { v.busy = game.busy(now); v.busyMs = Math.max(0, ph.at + game.total() - now); }
+        else if (ph.kind === 'listen') { v.busy = game.busy(now); v.busyMs = Math.max(0, ph.at + game.total() - now); v.backOnly = !!ph.again; }
         else if (ph.kind === 'rec') {
           v.reihum = ph.turn !== null; v.turn = ph.turn; v.done = !!ph.clips[id]; v.left = Math.max(0, ph.until - now);
           v.count = st.players.filter(p => ph.clips[p]).length; v.of = st.players.length;
@@ -336,6 +353,6 @@
   }
 
   const api = { create, mulberry32, LISTEN_IN, LISTEN_MID, DRUM, COMPARE, RECAP_IN, RECAP_MID, RECAP_OUT, VOTE_MS, LEVELS,
-    LISTEN_WAIT, REC_MS, REC_GRACE, TURN_MS, SHOW_IN, CLAP_MS, RESULT_IN, RESULT_MS, CLAP_MAX };
+    LISTEN_WAIT, REC_MS, REC_GRACE, TURN_MS, SHOW_IN, CLAP_MS, RESULT_IN, RESULT_GAP, RESULT_MS, CLAP_MAX };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.RwRules = api;
 })(typeof window !== 'undefined' ? window : globalThis);
