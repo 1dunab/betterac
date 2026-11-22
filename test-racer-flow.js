@@ -186,7 +186,7 @@ const phone = (l) => ({
   clearInterval(pilot);
 
   // ---- abort, then a second match without items: same view, no boxes ----
-  p1.$('abortBtn').click(); await sleep(150);
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
   check(w.eval('active') === null && visible(p1.dom) === 'v-shelllobby', 'abort → lobby');
   check(w.document.getElementById('c').style.display === '' && calls.clear === 1, 'the shell canvas is back, the scene is freed');
   p1.send({ t: 'shellConfig', game: 'racer', cfg: { track: 'toy', targetPoints: 5, items: 'off' } });

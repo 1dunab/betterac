@@ -1,7 +1,7 @@
 // ===== Werwolfnacht — TV glue: phases, timers, HUD, phone protocol (see docs/WERWOLF.md) =====
 // The rules (rules.js), narrator (narrator.js) and the village scene (village.js) do the work;
 // this file runs the game flow and talks to the phones. Everything is driven from render()
-// with performance.now() deadlines — no intervals, no timeouts (nothing to clear in stop()).
+// with performance.now() deadlines — no intervals; the one timeout (a phone away for long, onAway) is cleared in stop().
 
 (function () {
 // ---- timing (ms, unscaled). Every value is multiplied by window.WW_TIME_SCALE (harness/tests) ----
@@ -52,6 +52,7 @@ registerGame({ key: 'werwolf', screen: function () {
   let ids = [], info = {}, g = null, seed = 1;
   let ph = 'roles', sub = '', deadline = 0, lastBeepS = 0;
   let offline = {}, shownDead = {}, causeOf = {}, loverOf = {}, seenOf = {};
+  const awayT = {}, AWAY_OFFLINE_MS = 20000;   // a phone away this long counts as offline (see onAway)
   let nightNo = 0, dayNo = 0, quietSaid = false, reported = false;
   // roles
   let roleReady = {}, rolesStart = 0, rolesMaxAt = 0, rolesMinAt = 0;
@@ -710,6 +711,7 @@ registerGame({ key: 'werwolf', screen: function () {
     },
     stop() {
       started = false; seqQ = null; seqThen = null; deadline = 0;
+      Object.keys(awayT).forEach((k) => { clearTimeout(awayT[k]); delete awayT[k]; });
       try { N.stop(); } catch (e) {}
       try { sfx.ambient(null); } catch (e) {}
     },
@@ -720,7 +722,21 @@ registerGame({ key: 'werwolf', screen: function () {
       if (offline[id]) { offline[id] = false; toast('🔌 ' + L('welcomeBack', { name: nm(id) })); }
       sendAllFor(id);
     },
+    // A phone that is dark or in another app keeps its seat (the shell is told it is "away"). The village does not
+    // wait for it forever: after AWAY_OFFLINE_MS it counts as offline, as if it had left, until it is back
+    // (onReconnect). Nobody is sent away for being away, even if everybody is.
+    onAway(id, away) {
+      clearTimeout(awayT[id]); delete awayT[id];
+      if (!away || !started || !info[id]) return;
+      awayT[id] = setTimeout(() => {
+        delete awayT[id];
+        if (!started || !info[id] || offline[id] || !players[id] || !players[id].away) return;
+        offline[id] = true;
+        toast('💤 ' + L('offline', { name: nm(id) }));
+      }, AWAY_OFFLINE_MS * TS());
+    },
     onDisconnect(id) {
+      clearTimeout(awayT[id]); delete awayT[id];
       if (!started || !info[id]) return;
       offline[id] = true;
       toast('💤 ' + L('offline', { name: nm(id) }));

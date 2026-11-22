@@ -37,7 +37,7 @@ const phone = (l) => ({
   shown(id) { return this.$(id).style.display !== 'none'; },
   // the camera app "returns" a picture: the hidden file input changes
   async snap() {
-    const w = cs[l].window, inp = w.document.querySelector('input[type=file][accept="image/*"]');
+    const w = cs[l].window, inp = w.document.querySelector('input[type=file][accept="image/*"]:not(#faceFile)');   // not the lobby's selfie button
     Object.defineProperty(inp, 'files', { value: [{ name: 'x.jpg', type: 'image/jpeg', size: 9 }], configurable: true });
     inp.dispatchEvent(new w.Event('change'));
     await sleep(30);
@@ -106,7 +106,17 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(st().phase.kind === 'pose' && st().pairs.length === 2, 'the host stops waiting: two pairs so far, now the poses');
   check(/Pose/.test(p3.$('fsText').textContent) && !p3.shown('fsPicWrap') && !/Foto ist da/.test(p3.$('fsShoot').textContent), 'new phase: the phones start fresh');
 
-  await p1.snap(); await p2.snap(); await p3.snap();
+  await p1.snap(); await p2.snap();
+  // Cleo's photo gets lost on the way (her phone has just come back from the camera app): the phone hands it in again
+  const origFrom = bus.fromClient.bind(bus);
+  let dropped = 0;
+  bus.fromClient = (l, raw) => { const m = JSON.parse(raw); if (l === 'c3' && !dropped && m.data && m.data.t === 'fsPhoto') { dropped++; return; } return origFrom(l, raw); };
+  await p3.snap();
+  check(dropped === 1 && st().phase.shots[p3.id] === undefined && /Foto ist da/.test(p3.$('fsShoot').textContent), 'a photo lost on the way: the TV has none, the phone thinks it is there');
+  await until(() => st().phase.shots[p3.id] !== undefined, 6000, 'the lost photo arrives after all');
+  bus.fromClient = origFrom;
+  await sleep(30);
+  check(/Foto ist da/.test(p3.$('fsShoot').textContent) && p3.last('fsState').done === true, 'the phone noticed and sent it again; it never showed "Foto machen" in between');
   check(Object.keys(st().phase.shots).length === 3, 'three poses');
   await until(() => st().phase.kind === 'copy', 3000, 'everybody delivered: on after a short grace');
   await sleep(40);
@@ -141,7 +151,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(st().over, 'fsAgain from a guest is ignored');
   p1.$('fsAgain').click(); await sleep(80);
   check(!st().over && st().phase.kind === 'copy' && st().pairs.length === 0 && Object.keys(dbg().pics).length === 0 && p2.last('fsState').phase === 'copy', 'again: a fresh game, the old photos are gone');
-  p1.$('abortBtn').click(); await sleep(150);
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
   check(w.eval('active') === null && visible(p1.dom) === 'v-shelllobby', 'abort → lobby');
 
   // ================= the hunt, with a latecomer and somebody leaving =================
@@ -162,7 +172,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(p1.q('#fsOpts .btn.sel').dataset.vote === String(p2.id) && st().phase.votes[p1.id] === p2.id, 'a vote is marked');
   p1.$('fsNext').click(); await sleep(80);
   check(st().phase.kind === 'over' && st().score[p2.id] === 2 && reported.length === 2 && reported[1].join() === String(p2.id), 'Ben wins the hunt with two votes');
-  p1.$('abortBtn').click(); await sleep(150);
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
 
   // ================= the zoom riddle, without scoring =================
   await start({ spiel: 'zoom', runden: 1, zeit: 180, wertung: 'aus' });

@@ -34,7 +34,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   const games = w.GAME_LIST, cats = w.GAME_CATS.map(c => c.key);
 
   // ---- every game brings what the catalogue shows ----
-  check(games.length >= 27 && games.every(g => typeof g.about === 'string' && g.about.length > 15 && g.about.length < 90), 'every game has one sentence about itself');
+  check(games.length >= 34 && games.every(g => typeof g.about === 'string' && g.about.length > 15 && g.about.length < 90), 'every game has one sentence about itself');
   check(games.every(g => cats.includes(g.cat)), 'every game is in one of the categories');
   check(cats.every(c => games.some(g => g.cat === c)), 'no category is empty');
   const missing = games.filter(g => !fs.existsSync('./public/covers/' + g.key + '.jpg')).map(g => g.key);
@@ -102,7 +102,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   // ---- starting fulfils the wish; leaving takes wishes along ----
   p1.$('startBtn').click(); await sleep(150);
   check(w.eval('activeKey') === 'geoguess', 'START starts it');
-  p1.$('abortBtn').click(); await sleep(150);
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
   check(visible(p1.dom) === 'v-shelllobby' && !p1.lobby().wish.geoguess && p2.lobby().mine.join() === 'racer,slither,spy', 'back in the lobby the played game is no longer wished for, the other wishes stay');
   check(p1.qa('.gcard').length === games.length && p1.card('geoguess').classList.contains('cur'), 'the catalogue is still there');
   bus.disconnect('c2'); await sleep(80);

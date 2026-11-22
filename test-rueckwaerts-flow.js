@@ -178,7 +178,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(!st().over && st().phase.kind === 'say' && st().results.length === 0 && Object.keys(dbg().clips).length === 0 && st().turns.length === here.length, 'again: a fresh game with everybody who is still there');
 
   // ---- abort, and everybody leaving ----
-  p1.$('abortBtn').click(); await sleep(150);
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
   check(w.eval('active') === null && visible(p1.dom) === 'v-shelllobby', 'abort → lobby');
   p1.send({ t: 'shellConfig', game: 'rueckwaerts', cfg: { modus: 'einzeln', woerter: 'frei', wertung: 'aus' } }); await sleep(40);
   p1.$('startBtn').click(); await sleep(150);

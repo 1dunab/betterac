@@ -143,7 +143,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   p1.$('rwNext').click(); await sleep(60); p1.$('rwNext').click(); await sleep(100);
   check(st().over && reported.length === 1 && reported[0].join() === String(it.id), 'after the last word: over, the most applause wins the evening point');
   check(/gewonnen/.test(owner.$('rwText').textContent) && /9 👏/.test(owner.$('rwSub').textContent) && p1.shown('rwRestart'), 'the phones know');
-  p1.$('abortBtn').click(); await sleep(150);
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
 
   // ================= one after the other =================
   await start({ modus: 'alle', aufnahme: 'reihum', anzahl: 1, woerter: 'frei', wertung: 'aus' });

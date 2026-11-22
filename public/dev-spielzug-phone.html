@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Spielzug Handy</title>
+<!-- The real Spielzug phone UI fed with a made-up turn (no server, no TV). Draw with the mouse.
+     ?n=4 magnets   ?turn=4 (defenders from turn 3)   ?demo=1 a route is already drawn   ?stage=plan|ready|run|show|end
+     Upright window: the board is turned by 90°; wide window: as on the TV.
+     firefox --headless --window-size=400,800 --screenshot out.png "http://localhost:3000/dev-spielzug-phone.html?turn=4&demo=1" -->
+<style>
+  html, body { margin:0; height:100%; font-family:system-ui,sans-serif; color:#fff; background:#1a1a24; -webkit-user-select:none; user-select:none; }
+  .view { display:none; flex-direction:column; height:100%; box-sizing:border-box; }
+  .view.on { display:flex; }
+  .bar { padding:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .word { font-size:22px; font-weight:800; }
+  .timer { font-size:22px; font-weight:800; min-width:46px; text-align:right; }
+  .btn { border:none; border-radius:12px; padding:12px 16px; font-size:16px; font-weight:700; background:#3a3a48; color:#fff; }
+  .btn.go { background:#30d158; color:#06250f; flex:1; }
+  .muted { opacity:.75; font-size:15px; }
+  canvas { background:#fff; flex:1; min-height:0; border-radius:10px; margin:0 10px; touch-action:none; }
+</style>
+</head>
+<body>
+<script src="core/game-registry.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const VIEWS = [];
+  function showView(v) { VIEWS.forEach((n) => $('v-' + n).classList.toggle('on', n === v)); }
+  let myHost = true; function updateAbort() {}
+  let timerInt = null;
+  function startTimer(ms, el, cb) { clearInterval(timerInt); const end = performance.now() + ms; const upd = () => { const s = Math.max(0, Math.ceil((end - performance.now()) / 1000)); el.textContent = s; if (s <= 0) { clearInterval(timerInt); if (cb) cb(); } }; upd(); timerInt = setInterval(upd, 200); }
+  function stopTimer() { clearInterval(timerInt); }
+  const AirConsole = { SCREEN: 0 };
+  const sent = [];
+  const ac = { message(to, d) { sent.push(d); console.log('→ TV', JSON.stringify(d)); } };
+</script>
+<script src="games/spielzug/meta.js"></script>
+<script src="games/spielzug/rules.js"></script>
+<script src="games/spielzug/controller.js"></script>
+<script>
+  const q = new URLSearchParams(location.search), n = Math.max(1, Math.min(8, +q.get('n') || 4)), stage = q.get('stage') || 'plan';
+  const COLORS = ['#ff2d55', '#0a84ff', '#30d158', '#ffd60a', '#bf5af2', '#64d2ff', '#ff9f0a', '#ac8e68'], NAMES = ['Anna', 'Ben', 'Cleo', 'Dino', 'Eva', 'Finn', 'Gül', 'Hugo'];
+  const r = SpielzugRules.create({ players: Array.from({ length: n }, (x, i) => i + 1), turns: 8, planSec: 60, seed: +q.get('seed') || 5, layout: q.get('layout') || undefined });
+  // skip ahead to the wanted turn: nobody moves, so every run is over at once
+  for (let k = 0; k < 200000 && r.state.turn < (+q.get('turn') || 1); k++) { r.state.tokens.forEach(t => r.setReady(t.id, true)); r.step(1 / 60); }
+  const st = r.state, round = (pts) => pts.map(p => [Math.round(p[0]), Math.round(p[1])]);
+  const base = { turn: st.turn, turns: st.turns, pts: 3, place: 2, of: n, host: true };
+  const C = window.CONTROLLERS.spielzug;
+  C.activate();
+  C.onMessage(Object.assign({}, base, {
+    t: 'szPlan', ms: 22000, me: 1, color: COLORS[0], ready: stage === 'ready',
+    tokens: st.tokens.map(k => [k.id, Math.round(k.x), Math.round(k.y), COLORS[k.id - 1], NAMES[k.id - 1][0]]),
+    balls: st.balls.map(b => [Math.round(b.x), Math.round(b.y), b.v]), walls: st.walls, guards: st.guards.map(g => round(g.route)),
+    route: q.get('demo') || stage !== 'plan' ? round(SpielzugRules.clip(r.botRoute(1), [st.tokens[0].x, st.tokens[0].y]).slice(1)) : []
+  }));
+  if (stage === 'run') C.onMessage(Object.assign({ t: 'szRun' }, base));
+  if (stage === 'show') C.onMessage(Object.assign({ t: 'szShow', gain: 2 }, base));
+  if (stage === 'end') C.onMessage(Object.assign({ t: 'szEnd', won: false, winners: ['Ben'] }, base));
+  document.title = 'PHONE-READY';
+</script>
+</body>
+</html>

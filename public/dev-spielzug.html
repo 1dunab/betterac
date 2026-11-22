@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Spielzug Dev</title>
+<!-- Spielzug without lobby or phones: bots draw the routes (straight to the nearest balls).
+     ?n=4 magnets (1..8)   ?zuege=8   ?zeit=10 seconds to plan   ?faces=0 nobody has a selfie (default: all but the last)
+     ?turn=4 start in that turn (defenders appear from turn 3)   ?over=1 stages the winner's screen
+     ?sim=<ms> fast-forwards with a fake clock
+     firefox --headless --no-remote --profile /tmp/ffp --window-size=980,620 \
+       --screenshot out.png "http://localhost:3000/dev-spielzug.html?turn=4&sim=9500" -->
+<style>
+  html,body { margin:0; background:#0a0a14; }
+  /* identisch zur canvas-Regel in screen.html */
+  canvas { background:#0d0d1a; border-radius:10px; box-shadow:0 0 50px rgba(120,90,255,.18);
+           max-width:calc(100vw - 20px); max-height:calc(100vh - 20px); width:auto; height:auto;
+           width:min(calc(100vw - 20px), calc((100vh - 20px) * 1.6)); display:block; margin:10px auto; }
+</style>
+</head>
+<body>
+<canvas id="c" width="960" height="600"></canvas>
+<script>window.__AC_ROLE__ = 'screen';</script>
+<script src="core/sfx.js"></script>
+<script src="core/game-registry.js"></script>
+<script src="core/faces.js"></script>
+<script>
+  // ---- shell stubs ----
+  const q = new URLSearchParams(location.search);
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+  const NAMES = ['Anna', 'Ben', 'Cleo', 'Dino', 'Eva', 'Finn', 'Gül', 'Hugo'];
+  const COLORS = ['#ff2d55', '#0a84ff', '#30d158', '#ffd60a', '#bf5af2', '#64d2ff', '#ff9f0a', '#ac8e68'];
+  const players = {};
+  const N = Math.max(1, Math.min(8, +q.get('n') || 4));
+  for (let i = 1; i <= N; i++) players[i] = { color: COLORS[i - 1], name: NAMES[i - 1], named: true };
+  const ids = Object.keys(players).map(Number);
+  if (q.get('faces') !== '0') ids.forEach(id => { if (id < N || N === 1) Faces.set(id, Faces.demo(id - 1)); });
+  const nameOf = (id) => players[id] ? players[id].name : 'Spieler ' + id;
+  const shortName = nameOf;
+  const hostId = () => 1;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function setBanner(t) { console.log('BANNER:', t); }
+  function reportWinners(w) { console.log('Sieger:', w); }
+  function endToLobby(m) { document.title = 'LOBBY:' + m; console.log('endToLobby:', m); }
+  function rr(o, x, y, w, h, r) { o.beginPath(); o.moveTo(x + r, y); o.arcTo(x + w, y, x + w, y + h, r); o.arcTo(x + w, y + h, x, y + h, r); o.arcTo(x, y + h, x, y, r); o.arcTo(x, y, x + w, y, r); o.closePath(); }
+  function fitFont(o, text, max, start) { let f = start; o.font = 'bold ' + f + 'px system-ui,sans-serif'; while (o.measureText(text).width > max && f > 10) { f -= 2; o.font = 'bold ' + f + 'px system-ui,sans-serif'; } return f; }
+  const sent = [];
+  const ac = { message(to, d) { sent.push([to, d]); if (sent.length > 300) sent.shift(); } };
+  window.__sent = sent;
+  function devFail(msg) {
+    ctx.fillStyle = '#300'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    String(msg).match(/.{1,78}/g).forEach((line, i) => ctx.fillText(line, 20, 40 + i * 28));
+    console.error(msg);
+  }
+  window.addEventListener('error', (e) => devFail('JS-Fehler: ' + e.message));
+</script>
+<script src="games/spielzug/meta.js"></script>
+<script src="games/spielzug/rules.js"></script>
+<script src="games/spielzug/render.js"></script>
+<script src="games/spielzug/screen.js"></script>
+<script>
+  // the painted faces are pictures too: wait until they are decoded, or a fast-forwarded screenshot shows none
+  window.addEventListener('load', () => setTimeout(() => {
+    try {
+      const simMs = parseInt(q.get('sim') || '0', 10);
+      let fake = 1000;
+      const fakeClock = simMs > 0 || !!q.get('over');     // staging the end needs the fast clock too
+      if (fakeClock) performance.now = () => fake;
+      const game = window.GAMES.spielzug();
+      window.__game = game;
+      game.start(ids.slice(), { zuege: +q.get('zuege') || 8, zeit: +q.get('zeit') || 8 });
+      const st = () => game._debug().state, rules = () => game._debug().rules;
+      if (+q.get('turn') > 1) { st().turn = +q.get('turn') - 1; st().tokens.forEach((t, i) => { t.pts = (i * 3 + 2) % 5; }); st().phase = 'show'; st().left = 1; }
+      // each bot takes its time, then hands in a route
+      const due = {};
+      const frame = () => {
+        if (fakeClock) fake += 16.7;
+        const s = st();
+        if (s.phase === 'plan') s.tokens.forEach((t, i) => {
+          if (t.ready) { delete due[t.id]; return; }
+          if (due[t.id] === undefined) due[t.id] = s.left - 1200 - i * 700 - Math.random() * 1500;
+          if (s.left <= due[t.id]) game.onMessage(t.id, { t: 'szRoute', p: rules().botRoute(t.id), ready: true });
+        });
+        game.render();
+      };
+      if (simMs > 0) for (let t = 0; t < simMs; t += 16.7) frame();
+      if (q.get('over')) { st().turn = st().turns; for (let i = 0; i < 4000 && st().phase !== 'over'; i++) frame(); for (let i = 0; i < 40; i++) frame(); }
+      (function loop() { frame(); requestAnimationFrame(loop); })();
+      document.title = 'SPIELZUG-RUNNING';
+    } catch (e) { devFail('Boot-Fehler: ' + (e.stack || e.message)); }
+  }, 150));
+</script>
+</body>
+</html>

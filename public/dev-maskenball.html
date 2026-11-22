@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Maskenball Dev</title>
+<!-- Maskenball without lobby or phones: bots stroll from show case to show case (with pauses, like guests)
+     and now and then tear a mask off.
+     ?n=4 players (1..8)   ?siege=3   ?zeit=60   ?faces=0 nobody has a selfie (default: all but the last)
+     ?keys=1 you are player 1: WASD or arrows, space tears a mask off (an arrow shows your figure during the countdown)
+     ?show=1 stages the end of a round   ?over=1 stages the winner's screen   ?sim=<ms> fast-forwards with a fake clock
+     firefox --headless --no-remote --profile /tmp/ffp --window-size=980,620 \
+       --screenshot out.png "http://localhost:3000/dev-maskenball.html?sim=20000" -->
+<style>
+  html,body { margin:0; background:#0a0a14; }
+  /* identisch zur canvas-Regel in screen.html */
+  canvas { background:#0d0d1a; border-radius:10px; box-shadow:0 0 50px rgba(120,90,255,.18);
+           max-width:calc(100vw - 20px); max-height:calc(100vh - 20px); width:auto; height:auto;
+           width:min(calc(100vw - 20px), calc((100vh - 20px) * 1.6)); display:block; margin:10px auto; }
+</style>
+</head>
+<body>
+<canvas id="c" width="960" height="600"></canvas>
+<script>window.__AC_ROLE__ = 'screen';</script>
+<script src="core/sfx.js"></script>
+<script src="core/game-registry.js"></script>
+<script src="core/faces.js"></script>
+<script>
+  // ---- shell stubs ----
+  const q = new URLSearchParams(location.search);
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+  const NAMES = ['Anna', 'Ben', 'Cleo', 'Dino', 'Eva', 'Finn', 'Gül', 'Hugo'];
+  const COLORS = ['#ff2d55', '#0a84ff', '#30d158', '#ffd60a', '#bf5af2', '#64d2ff', '#ff9f0a', '#ac8e68'];
+  const players = {};
+  const N = Math.max(1, Math.min(8, +q.get('n') || 4));
+  for (let i = 1; i <= N; i++) players[i] = { color: COLORS[i - 1], name: NAMES[i - 1], named: true };
+  const ids = Object.keys(players).map(Number);
+  if (q.get('faces') !== '0') ids.forEach(id => { if (id < N || N === 1) Faces.set(id, Faces.demo(id - 1)); });
+  const nameOf = (id) => players[id] ? players[id].name : 'Spieler ' + id;
+  const shortName = nameOf;
+  const hostId = () => 1;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  function setBanner(t) { console.log('BANNER:', t); }
+  function reportWinners(w) { console.log('Sieger:', w); }
+  function endToLobby(m) { document.title = 'LOBBY:' + m; console.log('endToLobby:', m); }
+  function rr(o, x, y, w, h, r) { o.beginPath(); o.moveTo(x + r, y); o.arcTo(x + w, y, x + w, y + h, r); o.arcTo(x + w, y + h, x, y + h, r); o.arcTo(x, y + h, x, y, r); o.arcTo(x, y, x + w, y, r); o.closePath(); }
+  function fitFont(o, text, max, start) { let f = start; o.font = 'bold ' + f + 'px system-ui,sans-serif'; while (o.measureText(text).width > max && f > 10) { f -= 2; o.font = 'bold ' + f + 'px system-ui,sans-serif'; } return f; }
+  const sent = [];
+  const ac = { message(to, d) { sent.push([to, d]); if (sent.length > 300) sent.shift(); } };
+  window.__sent = sent;
+  function devFail(msg) {
+    ctx.fillStyle = '#300'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    String(msg).match(/.{1,78}/g).forEach((line, i) => ctx.fillText(line, 20, 40 + i * 28));
+    console.error(msg);
+  }
+  window.addEventListener('error', (e) => devFail('JS-Fehler: ' + e.message));
+</script>
+<script src="games/maskenball/meta.js"></script>
+<script src="games/maskenball/sim.js"></script>
+<script src="games/maskenball/render.js"></script>
+<script src="games/maskenball/screen.js"></script>
+<script>
+  // the painted faces are pictures too: wait until they are decoded, or a fast-forwarded screenshot shows none
+  window.addEventListener('load', () => setTimeout(() => {
+    try {
+      const simMs = parseInt(q.get('sim') || '0', 10);
+      let fake = 1000;
+      const fakeClock = simMs > 0 || !!q.get('over') || !!q.get('show');
+      if (fakeClock) performance.now = () => fake;
+      const game = window.GAMES.maskenball();
+      window.__game = game;
+      game.start(ids.slice(), { siege: +q.get('siege') || 3, zeit: +q.get('zeit') || 60 });
+      const sim = () => game._debug().sim, st = () => game._debug().state;
+      const human = q.get('keys') ? 1 : 0, keys = {};
+      if (human) {
+        const dir = () => game.onMessage(1, { t: 'mbIn', x: (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0), y: (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0) });
+        addEventListener('keydown', (e) => { const k = e.key.toLowerCase(); if (k === ' ') { game.onMessage(1, { t: 'mbHit' }); e.preventDefault(); } else { keys[k] = true; dir(); } });
+        addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; dir(); });
+      }
+      // bots: walk to a case not yet robbed, stand around for a moment, walk on; rarely grab at whoever is close
+      const bot = {};
+      const frame = () => {
+        if (fakeClock) fake += 16.7;
+        const s = st();
+        if (s.phase === 'play') s.players.forEach((p, i) => {
+          if (p.id === human) return;
+          const b = bot[p.id] || (bot[p.id] = { rest: 1 + i * 0.8, n: -1 });
+          if (p.out || p.waiting) { game.onMessage(p.id, { t: 'mbIn', x: Math.cos(fake / 900 + i), y: Math.sin(fake / 700 + i) }); return; }
+          if (p.n !== b.n) { b.n = p.n; b.rest = 0.6 + Math.random() * 2.5; }
+          b.rest -= 1 / 60;
+          const t = b.rest > 0 ? [0, 0] : sim().think(p.id);
+          game.onMessage(p.id, { t: 'mbIn', x: t[0], y: t[1] });
+          if (Math.random() < 0.0012) game.onMessage(p.id, { t: 'mbHit' });
+        });
+        game.render();
+        if (human && s.phase === 'count') { const f = s.figs[sim().player(1).fig]; ctx.fillStyle = '#ffd60a'; ctx.beginPath(); ctx.moveTo(f.x, f.y + 60 - 62); ctx.lineTo(f.x - 12, f.y + 60 - 84); ctx.lineTo(f.x + 12, f.y + 60 - 84); ctx.fill(); }
+      };
+      if (simMs > 0) for (let t = 0; t < simMs; t += 16.7) frame();
+      if (q.get('show') || q.get('over')) {
+        if (q.get('over')) st().players.forEach((p, i) => { p.wins = i === 1 ? st().target - 1 : i % 2; });
+        for (let i = 0; i < 300 && st().phase !== 'play'; i++) frame();
+        for (let i = 0; i < 500; i++) frame();
+        const w = st().players[1 % st().players.length]; w.gems = w.gems.map(() => true); w.n = 4;
+        const c = st().cases[0]; w.gems[0] = false; const f = st().figs[w.fig]; f.x = c.x; f.y = c.y + 6;
+        for (let i = 0; i < (q.get('over') ? 6000 : 90) && st().phase !== 'over'; i++) frame();
+        for (let i = 0; i < 40; i++) frame();
+      }
+      (function loop() { frame(); requestAnimationFrame(loop); })();
+      document.title = 'MASKENBALL-RUNNING';
+    } catch (e) { devFail('Boot-Fehler: ' + (e.stack || e.message)); }
+  }, 150));
+</script>
+</body>
+</html>

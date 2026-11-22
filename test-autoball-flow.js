@@ -182,7 +182,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(dbg().phase === 'match' && calls.made === 1 && calls.setRound === 2 && st().score.join(':') === '0:0', 'second match: same view, fresh score');
 
   // ---- abort; without bots both teams need a car ----
-  p1.$('abortBtn').click(); await sleep(150);
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
   check(w.eval('active') === null && visible(p1.dom) === 'v-shelllobby', 'abort → lobby');
   for (const l of ['c4', 'c5', 'c6']) bus.disconnect(l);
   await sleep(80);

@@ -50,7 +50,7 @@ all.forEach((dom, i) => dom.window.addEventListener('error', (e) => {
     await sleep(1200);
 
     // zurück in die Lobby (Abort ist idempotent, falls das Spiel schon endete)
-    c1.window.document.getElementById('abortBtn').click();
+    c1.window.document.getElementById('abortBtn').click(); c1.window.document.getElementById('abortBtn').click();
     await sleep(150);
 
     const errs = errors.length - before;

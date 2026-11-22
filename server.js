@@ -25,6 +25,17 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ port: PORT, ips: lanIPs(), screen: clients.has(0) }));
     return;
   }
+  if (urlPath === '/leave' && req.method === 'POST') {
+    // A phone's page says goodbye (pagehide: the tab is closed, reloaded or navigates away). Sent as a beacon,
+    // because a socket message written while a page unloads often never leaves the phone.
+    let body = '';
+    req.on('data', (c) => { if (body.length < 400) body += c; });
+    req.on('end', () => {
+      try { const m = JSON.parse(body); if (Number.isInteger(m.id) && m.id > 0 && typeof m.secret === 'string' && secrets.get(m.id) === m.secret) leave(m.id); } catch (e) {}
+      res.writeHead(204); res.end();
+    });
+    return;
+  }
   // Landing page instead of the screen: online, a stray click on the bare URL
   // would otherwise take over the one screen slot.
   if (urlPath === '/') urlPath = '/index.html';
@@ -52,7 +63,24 @@ const pendingDisconnects = new Map();
 // it (the same tab reloading or reconnecting) may take the slot while it is held. Set while a screen is
 // registered, cleared when the slot is free again.
 let screenSecret = null;
-const SEAT_GRACE_MS = 8000;  // a closed phone or screen keeps its seat this long, so a reload can resume it
+const SEAT_GRACE_MS = +process.env.SEAT_GRACE_MS || 8000;  // a closed screen, or a phone whose page said goodbye, keeps its seat this long, so a reload can resume it
+// A phone whose socket just dies has not left: its screen went dark, its owner opened the camera or answered a
+// message. It keeps its seat (and its place in the game) this long; the screen is told at once that it is "away"
+// and again when it is back. Only a page that says goodbye (closed, reloaded) is gone after the short grace.
+const AWAY_GRACE_MS = +process.env.AWAY_GRACE_MS || 10 * 60 * 1000;
+const away = new Set();      // device ids whose socket is gone while their seat is kept
+function setAway(id, on) {
+  if (away.has(id) === on) return;
+  if (on) away.add(id); else away.delete(id);
+  send(clients.get(0), { type: 'away', device_id: id, away: on });
+}
+// the phone's page is going: from now on (or, if its socket is already gone, from now) the short grace applies
+function leave(id) {
+  const ws = clients.get(id);
+  if (!ws) return;
+  ws.left = true;
+  if (pendingDisconnects.has(id)) { clearTimeout(pendingDisconnects.get(id)); pendingDisconnects.set(id, setTimeout(ws.drop, SEAT_GRACE_MS)); }
+}
 // Mitschauen: viewers get the screen's picture as JPEG frames. They are no
 // players — no device id, no connect/disconnect events, nothing they send counts.
 const viewers = new Set();
@@ -120,6 +148,7 @@ wss.on('connection', (ws) => {
       ws.deviceId = id;
       clearTimeout(pendingDisconnects.get(id)); pendingDisconnects.delete(id);
       clients.set(id, ws);
+      if (id > 0) setAway(id, false);
       if (id > 0 && !secrets.has(id)) secrets.set(id, newSecret());
       send(ws, { type: 'welcome', device_id: id, code: 'LOCAL', devices: [...clients.keys()], secret: id === 0 ? screenSecret : secrets.get(id) });
       if (!silent) broadcast({ type: 'connect', device_id: id }, id); // andere informieren
@@ -136,6 +165,7 @@ wss.on('connection', (ws) => {
         clearTimeout(pendingDisconnects.get(id)); pendingDisconnects.delete(id);
         send(target, { type: 'kicked' });
         secrets.delete(id);
+        away.delete(id);
         target.deviceId = undefined;
         clients.delete(id);
         target.terminate();
@@ -143,6 +173,10 @@ wss.on('connection', (ws) => {
       }
       return;
     }
+
+    // a phone back from the background asks whether this socket still works; asking also takes back a goodbye
+    if (msg.type === 'ping') { ws.left = false; send(ws, { type: 'pong' }); return; }
+    if (msg.type === 'leave') { if (ws.deviceId > 0) leave(ws.deviceId); return; }
 
     if (msg.type === 'message') {
       const from = ws.deviceId;
@@ -165,21 +199,25 @@ wss.on('connection', (ws) => {
         pendingDisconnects.delete(id);
         if (clients.get(id) !== ws) return;
         clients.delete(id);
+        away.delete(id);
         if (id === 0) screenSecret = null;   // the slot is free: the next screen gets a fresh secret
         broadcast({ type: 'disconnect', device_id: id });
       };
+      ws.drop = disconnect;
       // A page reload closes its socket before the replacement can resume it.
       // Keep that authenticated seat briefly, instead of removing its live actor.
       // The screen's seat works the same way (only its own tab may reclaim it, see register). A screen the
       // heartbeat found dead has been silent for 10-20 s already: its slot is free at once.
-      if (id > 0 || !ws.dead) pendingDisconnects.set(id, setTimeout(disconnect, SEAT_GRACE_MS));
+      // A phone that did not say goodbye is only away (see AWAY_GRACE_MS): the screen is told, the seat stays.
+      if (id > 0 && !ws.left) { setAway(id, true); pendingDisconnects.set(id, setTimeout(disconnect, AWAY_GRACE_MS)); }
+      else if (id > 0 || !ws.dead) pendingDisconnects.set(id, setTimeout(disconnect, SEAT_GRACE_MS));
       else disconnect();
     }
   });
 });
 
-// Heartbeat: tote Verbindungen (Handy-Sperre, WLAN weg) fliegen aus der Map,
-// damit der Screen den Disconnect mitbekommt.
+// Heartbeat: tote Verbindungen (Handy-Sperre, WLAN weg) werden geschlossen. Ein Handy gilt dann als "weg"
+// (away, der Platz bleibt), ein toter Screen gibt seinen Platz sofort frei.
 wss.on('connection', (ws) => {
   // A broken frame from a flaky phone emits 'error' on its socket; unhandled, it would crash the whole server
   ws.on('error', (e) => console.warn('Socket-Fehler:', e && e.message));

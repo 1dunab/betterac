@@ -12,7 +12,13 @@
   /* ---- Lobby: Spiele-Katalog zum Blättern, unten die Leiste des Hosts ---- */
   #v-shelllobby { overflow:hidden; }
   #lobHead { display:flex; align-items:center; gap:10px; padding:12px 14px 6px; }
-  #lobDot { width:16px; height:16px; border-radius:50%; flex:none; background:#0a84ff; }
+  /* der eigene Avatar: Spielerfarbe mit 📷, oder das Selfie. Ein Tipp öffnet das Selfie-Menü darunter */
+  #faceBtn { width:40px; height:40px; border-radius:50%; flex:none; border:3px solid #0a84ff; background:#0a84ff center/cover no-repeat;
+             padding:0; font-size:18px; line-height:1; color:#fff; }
+  #faceMenu { display:none; flex:none; gap:8px; align-items:center; flex-wrap:wrap; padding:2px 12px 10px; }
+  #faceMenu.on { display:flex; }
+  #faceMenu .muted { flex:1 1 100%; font-size:13px; }
+  #faceMenu .btn { flex:1; padding:10px 8px; font-size:15px; }
   #helloName { font-size:21px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #lobInfo { font-size:13px; white-space:nowrap; }
   #gameCats { display:flex; gap:6px; padding:4px 12px 8px; overflow-x:auto; touch-action:pan-x; flex:none; scrollbar-width:none; }
@@ -64,6 +70,7 @@
   .gamebtn.sel { background:#0a84ff; }
   #abortBtn { position:fixed; top:8px; right:8px; z-index:1000; display:none; border:none; border-radius:10px;
               padding:8px 12px; font-weight:800; font-size:15px; background:#ff3b30; color:#fff; }
+  #abortBtn.sure { background:#fff; color:#c4170c; font-size:17px; padding:12px 14px; box-shadow:0 0 0 3px #ff3b30; }
 </style>
 <link rel="stylesheet" href="games/breach/controls.css?v=20260920-ffa-1">
 </head>
@@ -83,7 +90,12 @@
 <!-- ZENTRALE LOBBY: oben wer ich bin, in der Mitte der Spiele-Katalog (alle blättern und wünschen, der Host wählt),
      unten die Leiste: beim Host Einstellungen-Rest und START, bei den anderen, was der Host gerade ansieht -->
 <div id="v-shelllobby" class="view">
-  <div id="lobHead"><span id="lobDot"></span><div id="helloName" class="big">Lobby</div><span id="lobInfo" class="muted"></span></div>
+  <div id="lobHead"><button id="faceBtn" title="Selfie als Spielfigur">📷</button><div id="helloName" class="big">Lobby</div><span id="lobInfo" class="muted"></span></div>
+  <div id="faceMenu">
+    <div class="muted" id="faceNote">Dein Selfie erscheint auf dem Fernseher: in der Lobby und als deine Spielfigur.</div>
+    <button id="faceNew" class="btn go">📷 Selfie machen</button>
+    <button id="faceDel" class="btn" style="display:none">🗑️ Ohne Bild</button>
+  </div>
   <div id="gameCats"></div>
   <div class="games" id="gamePicker"></div>
   <div id="lobBar">
@@ -123,19 +135,63 @@
   function shade(hex) { const n = parseInt(hex.slice(1), 16); return 'rgb(' + Math.round(((n >> 16) & 255) * 0.4) + ',' + Math.round(((n >> 8) & 255) * 0.4) + ',' + Math.round((n & 255) * 0.4) + ')'; }
 
   let inGame = false, myHost = false, activeC = null, gamesMeta = [];
-  function updateAbort() { $('abortBtn').style.display = (inGame && myHost) ? 'block' : 'none'; }
-  $('abortBtn').addEventListener('click', () => ac.message(AirConsole.SCREEN, { t: 'shellAbort' }));
+  function updateAbort() { const on = inGame && myHost; if (!on && abortArmed) disarmAbort(); $('abortBtn').style.display = on ? 'block' : 'none'; }
+  // Abbrechen braucht zwei Tipps: der erste fragt nach, der zweite (innerhalb von 4 s) beendet das Spiel für alle
+  let abortArmed = null;
+  function disarmAbort() { clearTimeout(abortArmed); abortArmed = null; $('abortBtn').textContent = '✕ Abbrechen'; $('abortBtn').classList.remove('sure'); }
+  $('abortBtn').addEventListener('click', () => {
+    if (!abortArmed) {
+      $('abortBtn').textContent = '⚠️ Wirklich beenden?'; $('abortBtn').classList.add('sure');
+      abortArmed = setTimeout(disarmAbort, 4000);
+      return;
+    }
+    disarmAbort();
+    ac.message(AirConsole.SCREEN, { t: 'shellAbort' });
+  });
 
   // ---------- Name ----------
   // Letzten Namen merken: beim nächsten Besuch ist Beitreten nur noch ein Tap
   try { $('nameInput').value = localStorage.getItem('playerName') || ''; } catch (e) {}
+  let joined = false;      // this page has given its name before: if the TV asks again, it answers by itself
   function joinLobby() {
+    joined = true;
     const name = $('nameInput').value.trim();
     try { if (name) localStorage.setItem('playerName', name); } catch (e) {}
     ac.message(AirConsole.SCREEN, { t: 'shellName', name });
+    // das Selfie gleich hinterher: wer in ein laufendes Spiel einsteigt, sieht die Lobby gar nicht
+    if (myFace) { faceTried = true; ac.message(AirConsole.SCREEN, { t: 'shellFace', url: myFace }); }
   }
   $('joinBtn').addEventListener('click', joinLobby);
   $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinLobby(); });
+
+  // ---------- Selfie als Avatar ----------
+  // Das Bild bleibt auf dem Handy (localStorage) und geht nach dem Beitreten von selbst wieder an den Fernseher:
+  // die Lobby-Nachricht sagt, ob er eins hat (face). Aufgenommen wird über die Kamera-App (core/snap.js).
+  const FACE_NOTE = 'Dein Selfie erscheint auf dem Fernseher: in der Lobby und als deine Spielfigur.';
+  let myFace = null, faceTried = false;
+  try { myFace = localStorage.getItem('playerFace') || null; } catch (e) {}
+  function showFace() {
+    const b = $('faceBtn');
+    b.style.backgroundImage = myFace ? 'url(' + myFace + ')' : '';
+    b.textContent = myFace ? '' : '📷';
+    $('faceNew').textContent = myFace ? '📷 Neues Selfie' : '📷 Selfie machen';
+    $('faceDel').style.display = myFace ? '' : 'none';
+  }
+  function setFace(url) {
+    myFace = url || null;
+    try { if (myFace) localStorage.setItem('playerFace', myFace); else localStorage.removeItem('playerFace'); } catch (e) {}
+    showFace();
+    ac.message(AirConsole.SCREEN, { t: 'shellFace', url: myFace });
+  }
+  $('faceBtn').addEventListener('click', () => { $('faceNote').textContent = FACE_NOTE; $('faceMenu').classList.toggle('on'); });
+  Snap.bind($('faceNew'), {
+    facing: 'user', max: 160, quality: 0.8, square: true,
+    onStart() { $('faceNote').textContent = 'Einen Moment …'; },
+    onPhoto(p) { setFace(p.url); $('faceMenu').classList.remove('on'); },
+    onError(msg) { $('faceNote').textContent = '⚠️ ' + msg; }
+  }).id = 'faceFile';   // the games' photo buttons have file inputs of their own
+  $('faceDel').addEventListener('click', () => { setFace(null); $('faceMenu').classList.remove('on'); });
+  showFace();
 
   // ---------- Shell-Lobby (Host) ----------
   let curCfg = {}, selected = 'lightcycles', playerCount = 0;
@@ -266,7 +322,7 @@
       row.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:6px';
       const dot = document.createElement('span');
       dot.style.cssText = 'width:14px;height:14px;border-radius:50%;flex:none;background:' + p.color;
-      const nm = document.createElement('span'); nm.style.flex = '1'; nm.textContent = p.name + (p.id === d.player ? ' (du)' : '');
+      const nm = document.createElement('span'); nm.style.flex = '1'; nm.textContent = p.name + (p.id === d.player ? ' (du)' : '') + (p.away ? ' 💤' : '');
       const ed = document.createElement('button'); ed.className = 'gamebtn'; ed.textContent = '✏️';
       let editing = false;
       const inp = document.createElement('input');
@@ -390,19 +446,35 @@
 <script src="games/verlies/rules.js"></script>
 <script src="games/verlies/art.js"></script>
 <script src="games/verlies/controller.js"></script>
+<script src="games/muenzjagd/meta.js"></script>
+<script src="games/muenzjagd/controller.js"></script>
+<script src="games/spielzug/meta.js"></script>
+<script src="games/spielzug/rules.js"></script>
+<script src="games/spielzug/controller.js"></script>
+<script src="games/schaetzboerse/meta.js"></script>
+<script src="games/schaetzboerse/rules.js"></script>
+<script src="games/schaetzboerse/controller.js"></script>
+<script src="games/maskenball/meta.js"></script>
+<script src="games/maskenball/controller.js"></script>
+<script src="games/eisstock/meta.js"></script>
+<script src="games/eisstock/controller.js"></script>
 <script>
   const MODULES = window.CONTROLLERS;
 
   // ============ Nachrichten ============
-  ac.onReady = () => ac.message(AirConsole.SCREEN, { t: 'shellSync' });
+  ac.onReady = () => { faceTried = false; ac.message(AirConsole.SCREEN, { t: 'shellSync' }); };
   ac.onMessage = (from, d) => {
     if (!d) return;
     if (d.t === 'shell') {
-      if (d.cmd === 'name') { inGame = false; activeC = null; updateAbort(); showView('name'); setTimeout(() => $('nameInput').focus(), 50); }
+      // Der Fernseher kennt dieses Handy nicht (mehr): war es schon dabei (zu lange weg, Fernseher neu geladen),
+      // tritt es von selbst wieder bei und bekommt, wenn das Spiel ihn gehalten hat, seinen Platz zurück.
+      if (d.cmd === 'name') { if (joined) joinLobby(); else { inGame = false; activeC = null; updateAbort(); showView('name'); setTimeout(() => $('nameInput').focus(), 50); } }
       else if (d.cmd === 'lobby') {
         inGame = false; activeC = null; updateAbort();
         $('helloName').textContent = 'Hallo, ' + (d.name || 'Spieler') + '!';
-        $('lobDot').style.background = d.color || '#0a84ff';
+        $('faceBtn').style.backgroundColor = $('faceBtn').style.borderColor = d.color || '#0a84ff';
+        // der Fernseher kennt mein Selfie (noch) nicht: einmal pro Verbindung nachreichen
+        if (myFace && !d.face && !faceTried) { faceTried = true; ac.message(AirConsole.SCREEN, { t: 'shellFace', url: myFace }); }
         $('lobInfo').textContent = (d.playerCount || 0) + ' Spieler' + (d.host ? ' · du bist Host ⭐' : '');
         document.body.style.background = '';
         const wasSelected = selected;

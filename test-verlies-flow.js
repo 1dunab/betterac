@@ -1,6 +1,7 @@
 // Würfelverlies end-to-end: real shell + real phones in JSDOM. Lobby, bag choice, rolling by tapping dice, summoning,
-// placing, moving, an attack with the defender's prompt, a phone that drops out (a bot takes over), game over, rematch.
-const { makeDom, makeBus } = require('./test-helpers');
+// placing, moving, an attack with the defender's prompt, a phone that goes dark (a bot stands in, the player gets the seat
+// back), a phone that drops out and rejoins, game over, rematch.
+const { makeDom, makeBus, visible } = require('./test-helpers');
 const R = require('./public/games/verlies/rules.js');
 
 function fail(msg) { console.error('FEHLER: ' + msg); process.exitCode = 1; }
@@ -138,10 +139,27 @@ const phone = (l) => ({
   p1.click('[data-end]'); await sleep(10);
   if (st().turn.seat === 0) { p1.click('[data-end]'); await sleep(20); }
   check(st().turn.seat !== 0, 'Zug beendet → der Nächste ist dran');
+  // Ben's phone goes dark (or he checks a message): he stays in, after a moment a bot stands in, then he is back
+  bus.away('c2', true); await sleep(30);
+  check(!dbg().seats[1].offline && w.eval('players[' + p2.id + '] && !!players[' + p2.id + '].away'), 'Bens Handy ist dunkel: er bleibt im Spiel, noch spielt kein Bot');
+  await until(() => dbg().seats[1].offline, 3000, 'nach einem Moment springt ein Bot für Ben ein');
+  check(dbg().log.some((l) => /Ben ist weg/.test(l.text)), 'das Protokoll sagt es');
+  bus.away('c2', false); p2.send({ t: 'shellSync' }); await sleep(60);
+  check(!dbg().seats[1].offline && dbg().log.some((l) => /Ben ist zurück/.test(l.text)) && visible(p2.dom) === 'v-verlies', 'Ben ist zurück: sein Platz gehört wieder ihm');
+  bus.away('c2', true); await sleep(30); bus.away('c2', false); await sleep(400);
+  check(!dbg().seats[1].offline, 'kurz weg und gleich zurück: kein Bot');
   bus.disconnect('c2'); await sleep(20);
   check(dbg().seats[1].offline && dbg().log.some((l) => /Ben ist weg/.test(l.text)), 'Ben ist weg: ein Bot spielt für ihn');
   await until(() => st().turn.seat === 0 && !st().turn.pending, 20000, 'Bots spielen Ben und Grün weiter, bis Anna wieder dran ist');
   check(st().turn.round >= 2, 'Runde ' + st().turn.round);
+  // Ben comes back with his phone (the same tab, so its saved secret) after the TV had dropped him altogether
+  cs.c2b = makeDom('controller.html', 'controller', bus, 'c2b', { seedSession: { ac_resume: cs.c2.window.sessionStorage.getItem('ac_resume') } });
+  { const h = bus.handlers.c2b, orig = h.deliver; h.inbox = []; h.deliver = (m) => { if (m.type === 'message') h.inbox.push(m.data); orig(m); }; }
+  await sleep(100);
+  const p2b = phone('c2b');
+  check(p2b.id === p2.id && visible(p2b.dom) === 'v-name', 'Ben kommt zurück: der Fernseher fragt nach seinem Namen');
+  p2b.$('nameInput').value = 'Ben'; p2b.$('joinBtn').click(); await sleep(80);
+  check(!dbg().seats[1].offline && visible(p2b.dom) === 'v-verlies' && p2b.last('vlState') && p2b.last('vlState').me === 1, 'nach dem Namen hat er seinen Platz wieder, statt nur zuzuschauen');
 
   // ---- game over: Anna's monsters next to both masters, one heart each ----
   const g = st();

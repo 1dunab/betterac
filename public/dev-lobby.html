@@ -8,6 +8,7 @@
      free (close other screen tabs first).
      ?n=3            phones (0..6); 0 shows the TV flipping through the games by itself
      ?pick=autoball  the host chooses that game   ?wish=1  the guests wish for a few games
+     ?faces=1        every phone but the last brings a (painted) selfie
      ?show=tv|host|guest  only that one, filling the window (for screenshots)
      firefox --headless --no-remote --profile /tmp/ffp --window-size=980,620 \
        --screenshot lobby.png "http://localhost:3000/dev-lobby.html?show=tv&pick=fotosalat&wish=1" -->
@@ -26,6 +27,8 @@
   const N = q.get('n') === null ? 3 : Math.max(0, Math.min(6, +q.get('n')));
   const NAMES = ['Anna', 'Ben', 'Cleo', 'Dino', 'Eva', 'Finn'];
   const show = q.get('show');
+  // ?hold=<url that answers late> keeps the page "loading", so a headless screenshot waits for the phones (see dev-cover.html)
+  if (q.get('hold')) document.write('<img src="' + q.get('hold').replace(/"/g, '') + '" width="1" height="1" style="position:absolute">');
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const frame = (src, cls) => { const f = document.createElement('iframe'); f.src = src; f.className = cls; document.body.appendChild(f); return f; };
   if (show) document.body.classList.add('one');
@@ -35,7 +38,7 @@
     const phones = [];
     for (let i = 0; i < N; i++) {
       // frames of one tab share the storage a phone keeps its seat in: forget it, or every frame is the same player
-      try { sessionStorage.removeItem('ac_resume'); } catch (e) {}
+      try { sessionStorage.removeItem('ac_resume'); localStorage.removeItem('playerFace'); } catch (e) {}
       const f = frame('controller.html', 'ph' + ((show === 'host' && i === 0) || (show === 'guest' && i === 1) ? ' shown' : ''));
       phones.push(f);
       await new Promise(r => f.addEventListener('load', r));
@@ -44,6 +47,8 @@
       for (let t = 0; t < 60 && !f.contentWindow.eval('ac.device_id'); t++) await sleep(50);
       d.getElementById('nameInput').value = NAMES[i]; d.getElementById('joinBtn').click();
       for (let t = 0; t < 60 && !on('v-shelllobby'); t++) await sleep(50);
+      if (q.get('faces') && (i < N - 1 || N === 1)) f.contentWindow.eval('setFace(' + JSON.stringify(tv.contentWindow.Faces.demo(i)) + ')');
+      if (q.get('menu') && i === 0) d.getElementById('faceBtn').click();
     }
     const card = (f, key) => f.contentDocument.querySelector('.gcard[data-key="' + key + '"]');
     if (phones.length && q.get('pick')) { const c = card(phones[0], q.get('pick')); if (c) c.querySelector('.gamebtn').click(); await sleep(300); }

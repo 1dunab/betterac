@@ -69,8 +69,15 @@ function makeBus() {
       if (entry[0] === 0) screenSecret = null;
       for (const [, ol] of clients) this.handlers[ol].deliver({ type: 'disconnect', device_id: entry[0] });
     },
+    // like server.js: a phone's socket is gone but its seat is kept (true), or it is back (false) — the screen is told
+    away(label, on) {
+      const entry = [...clients.entries()].find(([, l]) => l === label), screen = clients.get(0);
+      if (entry && screen !== undefined) this.handlers[screen].deliver({ type: 'away', device_id: entry[0], away: !!on });
+    },
     fromClient(label, raw) {
       const msg = JSON.parse(raw);
+      if (msg.type === 'ping') { this.handlers[label].deliver({ type: 'pong' }); return; }
+      if (msg.type === 'leave') return;
       if (msg.type === 'kick') {
         // Wie server.js: nur der Screen (ID 0) darf kicken
         const sender = [...clients.entries()].find(([, l]) => l === label);
@@ -90,12 +97,16 @@ function makeBus() {
           if (!old) screenSecret = 'screen-secret-' + (++secrets);
           else if (old !== label) this.handlers[old].deliver({ type: 'kicked' });
         }
-        const back = msg.role !== 'screen' && Number.isInteger(msg.resume) && msg.resume > 0 && typeof msg.secret === 'string'
-          && phoneSecrets.get(msg.resume) === msg.secret && !clients.has(msg.resume);
+        // like server.js: the same phone opening a new socket (its old one looked open but led nowhere) takes its
+        // seat over silently; another page with the secret gets it back only once it is free
+        const valid = msg.role !== 'screen' && Number.isInteger(msg.resume) && msg.resume > 0 && typeof msg.secret === 'string'
+          && phoneSecrets.get(msg.resume) === msg.secret;
+        const renew = valid && clients.get(msg.resume) === label, back = valid && (renew || !clients.has(msg.resume));
         const id = msg.role === 'screen' ? 0 : back ? msg.resume : nextId++;
         clients.set(id, label);
         if (id > 0 && !phoneSecrets.has(id)) phoneSecrets.set(id, 'phone-secret-' + id);
         this.handlers[label].deliver({ type: 'welcome', device_id: id, code: 'LOCAL', devices: [...clients.keys()], secret: id === 0 ? screenSecret : phoneSecrets.get(id) });
+        if (renew) { this.away(label, false); this.handlers[label]._id = id; return; }
         for (const [oid, ol] of clients) if (oid !== id) this.handlers[ol].deliver({ type: 'connect', device_id: id });
         this.handlers[label]._id = id;
         return;

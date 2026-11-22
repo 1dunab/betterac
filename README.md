@@ -48,7 +48,9 @@ offered 👀 Mitschauen). Or go direct:
 
 Players type a name, the first player becomes the host, picks a game and its settings in
 the lobby, and hits START. Phones reconnect automatically after screen locks or Wi-Fi
-hiccups, and keep their identity.
+hiccups, and keep their identity. A phone that goes dark or into another app keeps its place
+in the lobby and in the game for ten minutes (shown with 💤 on the TV); see
+[Phones that go dark](docs/LOBBY.md#phones-that-go-dark).
 
 **Playing online / second room:** one device runs the screen, everyone else opens
 **👀 Mitschauen** (`/view.html`, a live mirror of the screen) and plays with their phone.
@@ -91,9 +93,20 @@ sentence, every phone has the whole catalogue to browse, and everybody can wish 
 | 🎈 Skyfarers | 1–8 | Co-op 3D airship crew: harvest, build and defend a floating island through storms and dragons until dawn |
 | 🏰 Furt & Fehde | 1–8 | 3D castle-building strategy: farm, build walls and send banners across fords and bridges at up to three rival castles — flood truce, rams, mercenaries, fire, pacts and a bounty on the crown |
 | 🎲 Würfelverlies | 1–4 | Dice-dungeon board game: roll three of your 15 monster dice, summon pairs, unfold the die into a dungeon path on the TV board and topple the other masters — phones hold your dice, crests and monsters ([notes](docs/VERLIES.md)) |
+| 🪙 Münzjagd | 1+ | Jump'n'run on one screen: everybody chases the same coin through three wrap-around worlds, and a jump on somebody's head flattens them. Your selfie is your figure's head ([notes](docs/MUENZJAGD.md)) |
+| 📋 Spielzug | 1+ | A coach's tactics board: everybody secretly draws a route on the phone, then all routes run at once — collect balls, do not crash, keep clear of the defender ([notes](docs/SPIELZUG.md)) |
+| 💰 Schätzbörse | 1+ | Guess a number in secret, then bet two chips on whose guess is closest — you can win without knowing anything, if you know who does ([notes](docs/SCHAETZBOERSE.md)) |
+| 🎭 Maskenball | 1+ | A ballroom of identical masked guests; everybody secretly steers one. Take a jewel from all five show cases without being noticed, tear the mask off whoever you suspect — but a harmless guest costs you your own ([notes](docs/MASKENBALL.md)) |
+| 🥌 Eisstock | 1+ | Everybody slides stones onto the same ice at the same time: pull on the phone, let go, and hope to stay in the rings while the others knock you out ([notes](docs/EISSTOCK.md)) |
 
 Game UI is in **German** (it's a living-room game night thing) — contributions keep that
 convention, docs are in English.
+
+**Selfie avatars:** a tap on the round button in the phone's lobby head offers a selfie (through the
+phone's camera app, so it works over plain http). It shows in the TV lobby, at the evening's
+champion ceremony and wherever a game draws players with `drawFace()` — so far Bumper Gems,
+Münzjagd and Spielzug. The picture stays on the phone and is handed over again by itself the
+next time ([how](public/games/README.md#selfie-avatars-corefacesjs)).
 
 ## BREACH — Station NEXUS
 

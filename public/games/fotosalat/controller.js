@@ -47,6 +47,18 @@
 
   // what this phone knows beyond the TV's word: the pose it was sent, its own last photo, and for which phase
   let s = null, tplUrl = null, mine = null, mineKey = null, busy = false, note = '';
+  // The photo goes to the TV while the phone is just back from the camera app, which is exactly when its connection
+  // is at its worst. So it is not "sent and forgotten": as long as the TV says it has none for this phase (done is
+  // false in its fsState), the phone hands it in again.
+  // If no fsState confirms it (done) within a few seconds, the phone asks the TV for its state, and the answer
+  // brings the photo again if it is missing.
+  let sentAt = 0, tries = 0, askT = null;
+  function sendPhoto() {
+    sentAt = performance.now(); tries++;
+    toScreen({ t: 'fsPhoto', url: mine });
+    clearTimeout(askT);
+    askT = setTimeout(() => { if (s && mine && mineKey === s.key && SHOOT.includes(s.phase) && !s.confirmed) toScreen({ t: 'fsHello' }); }, 3000);
+  }
 
   function cross(f) {
     const on = !!(s && s.phase === 'zshoot' && mine && f);
@@ -126,7 +138,8 @@
       if (!s || !SHOOT.includes(s.phase)) { if (s) { note = 'Zu spät, die Runde ist schon vorbei.'; render(); } return; }
       mine = p.url; mineKey = s.key; s.done = true; s.focus = { x: 0.5, y: 0.5 };
       vib(30);
-      toScreen({ t: 'fsPhoto', url: p.url });
+      tries = 0;
+      sendPhoto();
       render();
     },
     onError(msg) { busy = false; note = '⚠️ ' + msg + ' Versuch es nochmal.'; if (s) render(); }
@@ -157,7 +170,9 @@
 
   registerGame({ key: 'fotosalat', controller: {
     activate() {
-      s = null; tplUrl = null; mine = null; mineKey = null; busy = false; note = '';
+      // `mine` stays: activate also runs when the phone comes back into a running game (reconnect), and its photo
+      // may not have reached the TV yet. A photo from an earlier phase is dropped by render (the key differs).
+      s = null; tplUrl = null; busy = false; note = ''; clearTimeout(askT);
       try { document.body.style.background = ''; } catch (e) {}
       $('fsText').textContent = '📸 Gleich geht\'s los …'; $('fsSub').textContent = ''; $('fsCap').textContent = ''; $('fsClock').textContent = '';
       ['fsPicWrap', 'fsRow', 'fsOpts', 'fsHeart', 'fsNext', 'fsAgain'].forEach(id => show(id, false));
@@ -169,6 +184,11 @@
       else if (d.t === 'fsState') {
         const turn = !s || s.phase !== d.phase || s.i !== d.i || s.step !== d.step;
         s = d;
+        // the TV has no photo of mine for this phase, but I took one: it got lost on the way. Again.
+        if (SHOOT.includes(d.phase) && !d.done && mine && mineKey === d.key) {
+          s.done = true;
+          if (performance.now() - sentAt > 1200 && tries < 6) sendPhoto();
+        } else if (d.done) s.confirmed = true;
         if (turn && (d.phase === 'show' && d.mine && d.step === 1)) vib([60, 40, 60]);
         render();
       }

@@ -86,8 +86,9 @@ registerGame({ key: 'bumpergems', screen: function () {
       ids().forEach(id => {
         const c = cars[id], col = players[id] ? players[id].color : '#888';
         ctx.fillStyle = col; ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(c.x + c.vx * 0.025, c.y + c.vy * 0.025, 5, 0, Math.PI * 2); ctx.fill();
-        ctx.textAlign = 'center'; ctx.font = 'bold 12px system-ui,sans-serif'; ctx.fillText(shortName(id), c.x, c.y - 28);
+        if (Faces.has(id)) drawFace(ctx, id, c.x, c.y, R - 3, false);   // the selfie sits inside the bumper's colour ring
+        else { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(c.x + c.vx * 0.025, c.y + c.vy * 0.025, 5, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 12px system-ui,sans-serif'; ctx.fillText(shortName(id), c.x, c.y - 28);
       });
       const rank = ids().sort((a, b) => cars[b].score - cars[a].score);
       ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.font = 'bold 28px system-ui,sans-serif'; ctx.fillText('💎 Bumper Gems', 20, 32);

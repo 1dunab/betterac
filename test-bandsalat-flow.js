@@ -190,7 +190,8 @@ function fakeAudio(w) {
 
   // ---- finale and encore ----
   p1.$('bsFinale').click(); await sleep(30);
-  check(st().finalAt !== null && !st().over, 'the host calls the finale: the song ends on the next bar line');
+  // the song may already be over: with the 4× clock a bar takes under half a second, and the click can land just before a bar line
+  check(st().finalAt !== null, 'the host calls the finale: the song ends on the next bar line');
   await until(() => st().over, 3000, 'over');
   await sleep(60);
   check(dbg().shown.some(n => n.src === 'finale'), 'a last chord');
@@ -207,7 +208,7 @@ function fakeAudio(w) {
   check(visible(p1.dom) === 'v-bspick' && p1.$('bsInsts').style.display === 'grid', 'who had none picks one');
 
   // ---- abort, and everybody leaving ----
-  p1.$('abortBtn').click(); await sleep(150);
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
   check(w.eval('active') === null && visible(p1.dom) === 'v-shelllobby', 'abort → lobby');
   p1.$('startBtn').click(); await sleep(150);
   check(w.eval('active') !== null, 'started again');

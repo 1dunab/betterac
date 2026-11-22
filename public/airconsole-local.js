@@ -16,8 +16,16 @@
     this.onKicked = function () {};
     this.onBusy = function () {};   // screen only: another screen is already running, the server refused this one
     this._screenSecret = null;      // screen only: proves "this tab was the screen" to the server (kept in sessionStorage too)
+    this.onAway = function () {};   // screen only: a phone's socket is gone but its seat is kept (id, true), or it is back (id, false)
+    // Phones only: what was written while the socket was down or not yet proven to work. A phone that comes back
+    // from the camera app or a dark screen often still holds a socket that looks open and leads nowhere.
+    this._queue = [];
+    this._proven = false;
+    this._secret = null;
+    if (this._role !== 'screen') this._watchPage();
     if (!opts.deferConnect) this._connect();
   }
+  var QUEUE_MAX = 40, QUEUE_MS = 15000, PROOF_MS = 2000;
 
   AirConsole.SCREEN = 0; // der Screen hat immer Geraete-ID 0
 
@@ -26,6 +34,8 @@
     var self = this;
     var ws = new WebSocket(proto + '://' + location.host);
     this._ws = ws;
+    this._proven = false;
+    clearTimeout(this._proofTimer); this._proofTimer = null;
     ws.onopen = function () {
       var resume = null, secret = null;
       if (self._role === 'screen') {
@@ -48,8 +58,53 @@
     ws.onclose = function () {
       if (self._stopped || self._ws !== ws) return;
       self._retry = Math.min((self._retry || 400) * 2, 5000);
-      setTimeout(function () { if (!self._stopped) self._connect(); }, self._retry);
+      clearTimeout(self._retryTimer);
+      self._retryTimer = setTimeout(function () { if (!self._stopped && self._ws === ws) self._connect(); }, self._retry);
     };
+  };
+
+  // ----- Phones: survive the background -----
+  // When the page comes back (screen on again, back from the camera, back from another app) the socket is checked
+  // at once: closed → reconnect now instead of waiting for the backoff; open → ask the server for a sign of life and
+  // hold what is written until it answers. No answer → the socket is dead, a new one resumes the seat.
+  AirConsole.prototype._watchPage = function () {
+    var self = this;
+    if (typeof document === 'undefined' || !document.addEventListener) return;
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') self._check(); });
+    window.addEventListener('pageshow', function () { self._check(); });
+    window.addEventListener('online', function () { self._check(); });
+    // the page really goes (closed, reloaded, another address): say goodbye, so the seat is not kept for minutes
+    window.addEventListener('pagehide', function () { self._bye(); });
+  };
+  AirConsole.prototype._check = function () {
+    var self = this, ws = this._ws;
+    if (this._stopped || this._role === 'screen' || !ws || this.device_id === undefined) return;
+    if (ws.readyState === 0) return;                       // still connecting
+    if (ws.readyState !== 1) { this._renew(); return; }    // closed or closing
+    if (this._proofTimer) return;                          // already asked
+    this._proven = false;
+    try { ws.send(JSON.stringify({ type: 'ping' })); } catch (e) { this._renew(); return; }
+    this._proofTimer = setTimeout(function () { self._proofTimer = null; if (self._ws === ws && !self._proven) self._renew(); }, PROOF_MS);
+  };
+  // drop the socket and open a new one right now (the server hands the seat over to it)
+  AirConsole.prototype._renew = function () {
+    var old = this._ws;
+    if (this._stopped) return;
+    this._ws = null;
+    clearTimeout(this._retryTimer); clearTimeout(this._proofTimer); this._proofTimer = null;
+    try { if (old) old.close(); } catch (e) {}
+    this._retry = 0;
+    this._connect();
+  };
+  AirConsole.prototype._flush = function () {
+    var q = this._queue, now = Date.now();
+    this._queue = [];
+    for (var i = 0; i < q.length; i++) if (now - q[i].at <= QUEUE_MS && this._ws && this._ws.readyState === 1) this._ws.send(q[i].raw);
+  };
+  AirConsole.prototype._bye = function () {
+    if (this._role === 'screen' || this.device_id === undefined) return;
+    try { if (this._ws && this._ws.readyState === 1) this._ws.send(JSON.stringify({ type: 'leave' })); } catch (e) {}
+    try { if (navigator.sendBeacon && this._secret) navigator.sendBeacon('/leave', JSON.stringify({ id: this.device_id, secret: this._secret })); } catch (e) {}
   };
 
   AirConsole.prototype._handle = function (msg) {
@@ -64,9 +119,13 @@
             this._screenSecret = msg.secret;
             try { sessionStorage.setItem('ac_screen', msg.secret); } catch (e) {}
           } else {
+            this._secret = msg.secret;
             try { sessionStorage.setItem('ac_resume', JSON.stringify({ id: msg.device_id, secret: msg.secret })); } catch (e) {}
           }
         }
+        // first what was written while the socket was down (a photo taken in the camera app), then the page's own hello
+        this._proven = true;
+        this._flush();
         this.onReady(msg.code);
         // Bereits verbundene Geraete nachmelden (z.B. Controller, die vor
         // einem uebernehmenden Screen da waren) — nur die vorher unbekannten.
@@ -86,6 +145,14 @@
         break;
       case 'message':
         this.onMessage(msg.from, msg.data);
+        break;
+      case 'pong':
+        clearTimeout(this._proofTimer); this._proofTimer = null;
+        this._proven = true;
+        this._flush();
+        break;
+      case 'away':
+        this.onAway(msg.device_id, !!msg.away);
         break;
       case 'viewers':
         // Screen only: how many "Mitschauen" pages want frames (see view.html)
@@ -122,9 +189,18 @@
 
   // --- Oeffentliche API (wie beim echten AirConsole) ---
   AirConsole.prototype._send = function (obj) {
-    // Waehrend eines Reconnects gehen Nachrichten verloren statt zu werfen —
-    // fuer Partyspiele ok, der naechste Broadcast bringt den Zustand zurueck.
-    if (this._ws && this._ws.readyState === 1) this._ws.send(JSON.stringify(obj));
+    var raw = JSON.stringify(obj);
+    if (this._role === 'screen') {
+      // Waehrend eines Reconnects des Screens gehen Nachrichten verloren statt zu werfen —
+      // die Handys melden sich danach mit shellSync und bekommen den Zustand neu.
+      if (this._ws && this._ws.readyState === 1) this._ws.send(raw);
+      return;
+    }
+    // A phone keeps what it writes while its socket is down or unproven (for a few seconds, a few dozen messages)
+    // and sends it as soon as the server has answered.
+    if (this._ws && this._ws.readyState === 1 && this._proven) { this._ws.send(raw); return; }
+    this._queue.push({ raw: raw, at: Date.now() });
+    if (this._queue.length > QUEUE_MAX) this._queue.shift();
   };
   AirConsole.prototype.message = function (to, data) {
     this._send({ type: 'message', to: to, data: data });

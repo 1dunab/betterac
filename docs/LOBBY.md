@@ -31,10 +31,12 @@ For the others a tap anywhere on a card is a wish, since they cannot choose.
 | `public/screen.html` | shell state (`shell.selected`, `shell.wishes`), the `shellWish` message, what `sendLobby()` tells the phones |
 | `public/controller.html` | the phone side: catalogue, chips, host bar (`buildPicker`, `refreshPicker`) |
 | `public/core/game-registry.js` | `about` and `cat` per game, the category list `GAME_CATS` |
+| `public/core/faces.js` | the players' selfies on the TV: `Faces`, `drawFace()` |
 | `public/covers/<key>.jpg` | one picture per game, 640×400 |
 | `public/dev-lobby.html` | the real lobby on one page: TV and phones in frames, joined by themselves |
 | `public/dev-any.html`, `public/dev-cover.html` | tools for making cover pictures (below) |
 | `test-lobby.js` | catalogue, choosing, wishes; and that every game has sentence, category and cover |
+| `test-faces.js` | selfies: from the phone to the screen, across a reload, gone with the player |
 
 ## What a game brings
 
@@ -61,7 +63,56 @@ the phone and in the settings line on the TV. So every option has to say what it
 - screen → phone: the `lobby` command gained `color`, `hostName`, `wish` (`{ key: count }`)
   and `mine` (this player's wishes). `games` carries `about` and `cat`.
 
+- phone → screen: `shellFace { url }` sets the player's selfie (a small JPEG data URL), `null`
+  removes it. Any named player, at any time. The `lobby` command carries `face: true|false`,
+  and a phone that remembers a selfie the screen does not have sends it once per connection
+  (and right after `shellName`, for those who join a running game).
+
 Everything else (select, config, start, kick, rename, night) is unchanged.
+
+## Phones that go dark
+
+A phone whose screen turns off, or whose owner opens the camera or another app, has not left.
+Its socket usually dies anyway, and before this change the TV dropped the player 20–30 s later.
+Now the seat is kept:
+
+- **Server** (`server.js`): a phone socket that closes without a goodbye makes the player
+  *away*: the screen gets `{ type: 'away', device_id, away: true }`, and the seat (id, secret)
+  is kept for `AWAY_GRACE_MS` (10 min). The phone's next socket takes it over and the screen
+  gets `away: false`; nobody else sees a connect or disconnect. A page that really goes
+  (closed, reloaded, another address) says goodbye on `pagehide`, over its socket
+  (`{ type: 'leave' }`) and as a beacon (`POST /leave { id, secret }`); then the old short
+  grace (`SEAT_GRACE_MS`, 8 s) applies.
+- **Phone** (`airconsole-local.js`): when the page shows again (`visibilitychange`,
+  `pageshow`, `online`) it checks its socket: closed → reconnect at once; open → `ping`, and
+  no `pong` within 2 s → a new socket. Until the socket is proven, what the page writes waits
+  in a queue (at most 40 messages, 15 s old) and goes out first thing after the new
+  `welcome`. That is what used to lose a Fotosalat photo taken right after the camera app.
+  A phone the TV no longer knows (it was away for longer than the grace, or the TV reloaded
+  without a snapshot) answers the name question by itself if this page had joined before.
+- **Shell** (`screen.html`): an away player stays in the lobby and in the game, drawn pale
+  with 💤 in the TV's list and marked in the host's player list. An away host stays host for
+  15 s; after that whoever is here longest stands in until the host is back. Every message
+  from an away phone counts as "back". `shellName` from a phone whose seat the running game
+  kept (`canResume`) puts it back into its seat instead of making it a spectator.
+- **Games** may implement `onAway(id, away)`. Würfelverlies lets a bot stand in after 8 s
+  away, Werwolf counts a phone away for 20 s as offline (as before); everybody else just
+  keeps the player, who stands still until they are back. `onDisconnect` still means gone.
+
+`test-away.js` covers the shell side, `test-controller-reconnect.js` the server protocol.
+
+## The abort button
+
+"✕ Abbrechen" on the host's phone needs two taps: the first turns it into "⚠️ Wirklich
+beenden?", the second (within 4 s) ends the game for everybody.
+
+## Selfies
+
+The round button in the phone's lobby head is the player's avatar: their colour with 📷, or
+their selfie. A tap opens a small menu ("📷 Selfie machen", "🗑️ Ohne Bild"). On the TV the
+player list shows the faces, and the champion of the evening is crowned with theirs. How games
+use them: [games/README.md](../public/games/README.md#selfie-avatars-corefacesjs). `dev-lobby.html?faces=1`
+gives the phones painted stand-ins; `test-faces.js` covers the plumbing.
 
 ## Making a cover picture
 

@@ -551,7 +551,7 @@ function sweepPath(d) {
   check(visible(c4) === 'v-ww-home' && txt(c4, 'wwHomeName') === ben.name && Object.keys(dbg().dogs).length === nDogs && dogOf('c4').uid === benUid && /Tag 3/.test(txt(c4, 'wwPhaseLine')), 'it comes back to the same dog, the same day and no second dog');
 
   // ================= next game night: abort, start again on the same pages =================
-  el(c4, 'abortBtn').click();
+  el(c4, 'abortBtn').click(); el(c4, 'abortBtn').click();
   await sleep(100);
   check(!dbg() && visible(c4) === 'v-shelllobby', 'the host aborts: back to the lobby');
   const again = [...doc(c4).querySelectorAll('#gamePicker button')].find(b => b.textContent === '🐶 Wauwau-WG');

@@ -348,6 +348,16 @@
       preview = { k, cells, ok: ok.ok, why: ok.why, anchor: [x, y], key, color: color(s), anchors };
     }
 
+    // a bot takes over the seat of somebody who is gone (for now or for good)
+    const AWAY_BOT_MS = 8000, awayT = {};
+    function sitOut(s) {
+      seats[s].offline = true;
+      addLog('💤 ' + name(s) + ' ist weg – ein Bot spielt weiter', s);
+      if (phase === 'prep' && !prep.bags[s]) chooseBag(s, D.BAG_KEYS[Math.floor(rand() * 4)]);
+      botAt = Math.max(botAt, nowMs() + ms(BOT_STEP));
+      broadcast();
+    }
+
     return {
       acceptsJoin: false,
       start(ids, c) {
@@ -358,6 +368,7 @@
         beginPrep();
       },
       stop() {
+        Object.keys(awayT).forEach((id) => { clearTimeout(awayT[id]); delete awayT[id]; });
         for (const [el, ev, fn] of listeners) el.removeEventListener(ev, fn);
         listeners = [];
         if (wrap) { try { wrap.remove(); } catch (e) {} }
@@ -371,17 +382,28 @@
         if (s >= 0 && seats[s].offline) { seats[s].offline = false; addLog('🔌 ' + name(s) + ' ist zurück', s); }
         broadcast();
       },
+      // The phone is dark or in another app, the seat is kept. After a moment a bot plays on in its place;
+      // when the phone is back (onReconnect) the player has the seat again.
+      onAway(id, away) {
+        clearTimeout(awayT[id]); delete awayT[id];
+        if (!away) return;
+        awayT[id] = setTimeout(() => {
+          delete awayT[id];
+          const s = seatIdx(id);
+          if (!view || s < 0 || seats[s].offline || !players[id] || !players[id].away) return;
+          sitOut(s);
+        }, ms(AWAY_BOT_MS));
+      },
       onDisconnect(id) {
+        clearTimeout(awayT[id]); delete awayT[id];
         const k = spect.indexOf(id);
         if (k >= 0) { spect.splice(k, 1); return; }
         const s = seatIdx(id);
         if (s < 0) return;
+        const was = seats[s].offline;
         seats[s].offline = true;
         if (!seats.some((x) => !x.bot && !x.offline)) { endToLobby('Alle Spieler sind weg'); return; }
-        addLog('💤 ' + name(s) + ' ist weg – ein Bot spielt weiter', s);
-        if (phase === 'prep' && !prep.bags[s]) chooseBag(s, D.BAG_KEYS[Math.floor(rand() * 4)]);
-        botAt = Math.max(botAt, nowMs() + ms(BOT_STEP));
-        broadcast();
+        if (!was) sitOut(s);
       },
       render() {
         if (!view) return;

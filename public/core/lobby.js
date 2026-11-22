@@ -164,16 +164,21 @@
       y += qs + 30;
     }
     const joining = connectedIds().length - named.length, two = named.length > 5, rows = two ? Math.ceil(named.length / 2) : named.length;
-    const ph = 38 + Math.max(1, rows) * 24 + (joining > 0 ? 20 : 0);
+    const ROW = 27, ph = 40 + Math.max(1, rows) * ROW + (joining > 0 ? 20 : 0);
     card(c, RX, y, RW, ph);
     c.textAlign = 'left'; c.textBaseline = 'middle';
     text(c, hasHost ? 'Spieler · ' + named.length : 'Noch niemand da', RX + 14, y + 20, 15, 'rgba(255,255,255,.6)');
     named.slice(0, 12).forEach((id, i) => {
-      const px = RX + 14 + (two ? Math.floor(i / rows) * (RW / 2 - 6) : 0), py = y + 46 + (two ? i % rows : i) * 24;
-      c.beginPath(); c.arc(px + 7, py, 7, 0, Math.PI * 2); c.fillStyle = players[id].color; c.fill();
-      c.textAlign = 'left'; text(c, (two ? shortName(id) : nameOf(id)) + (id === h ? ' ⭐' : ''), px + 22, py + 1, 16, '#fff', 'bold', (two ? RW / 2 : RW) - 44);
+      const px = RX + 14 + (two ? Math.floor(i / rows) * (RW / 2 - 6) : 0), py = y + 50 + (two ? i % rows : i) * ROW;
+      // with a selfie: the face; without: the colour dot as before
+      const gone = !!players[id].away;      // the phone is dark or in another app: the seat is kept
+      c.globalAlpha = gone ? 0.45 : 1;
+      if (Faces.has(id)) drawFace(c, id, px + 11, py, 11);
+      else { c.beginPath(); c.arc(px + 11, py, 7, 0, Math.PI * 2); c.fillStyle = players[id].color; c.fill(); }
+      c.textAlign = 'left'; text(c, (two ? shortName(id) : nameOf(id)) + (id === h ? ' ⭐' : '') + (gone ? ' 💤' : ''), px + 30, py + 1, 16, '#fff', 'bold', (two ? RW / 2 : RW) - 52);
+      c.globalAlpha = 1;
     });
-    if (!hasHost) text(c, 'Code scannen, Namen tippen, los.', RX + 14, y + 47, 14, 'rgba(255,255,255,.7)', 'normal', RW - 28);
+    if (!hasHost) text(c, 'Code scannen, Namen tippen, los.', RX + 14, y + 50, 14, 'rgba(255,255,255,.7)', 'normal', RW - 28);
     if (joining > 0) text(c, joining + ' tippt noch einen Namen …', RX + 14, y + ph - 16, 13, 'rgba(255,255,255,.5)', 'normal');
     y += ph + 10;
     // the most wished-for games

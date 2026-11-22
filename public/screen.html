@@ -57,6 +57,7 @@
 <script src="core/voiceclip.js"></script>
 <script src="core/game-registry.js"></script>
 <script src="core/kit3d.js"></script>
+<script src="core/faces.js"></script>
 <script>
   const ac = new AirConsole({ deferConnect: true });
   const cv = document.getElementById('c');
@@ -65,7 +66,7 @@
   const COLORS = ['#ff2d55','#0a84ff','#30d158','#ffd60a','#bf5af2','#64d2ff','#ff9f0a','#ac8e68'];
 
   // ===== Shell-Status =====
-  let players = {};                 // id -> {color, name, named}
+  let players = {};                 // id -> {color, name, named, face} (face: Selfie als Daten-URL, Bild in core/faces.js)
   let shell = { state: 'lobby', selected: 'lightcycles', wishes: {} };   // wishes: id -> [game keys] (👍 in der Lobby)
   const MAX_WISHES = 3;
   const gameCfg = {};               // key -> aktuelle Settings-Werte (Schema in GAME_META)
@@ -85,13 +86,21 @@
   const shortName = (id) => { const n = nameOf(id); return n.length > 9 ? n.slice(0, 8) + '…' : n; };
   // Host: bleibt es, bis er geht. Danach übernimmt, wer am längsten im Raum ist. Wer zurückkommt, stellt sich
   // hinten an — auch wenn der Server ihm seine alte (kleinste) ID wiedergibt.
+  // Ein Host, dessen Handy weg ist (dunkel, andere App), bleibt Host. Dauert es länger als HOST_AWAY_MS, vertritt
+  // ihn, wer am längsten da ist, bis er zurückkommt — sonst könnte niemand starten oder abbrechen.
   let host = null, joinNo = 0;
+  const HOST_AWAY_MS = 15000;
   const eldest = (ids) => ids.reduce((a, b) => (players[a].seq <= players[b].seq ? a : b));
+  const isAway = (id) => !!(players[id] && players[id].away);
+  const longAway = (id) => isAway(id) && performance.now() - players[id].away >= HOST_AWAY_MS;
   const hostId = () => {
-    if (host !== null && players[host] && players[host].named) return host;
     const n = namedIds();
-    if (n.length) return (host = eldest(n));
-    host = null;
+    if (!(host !== null && players[host] && players[host].named)) host = n.length ? eldest(n) : null;
+    if (host !== null) {
+      if (!longAway(host)) return host;
+      const here = n.filter(id => !isAway(id));
+      return here.length ? eldest(here) : host;
+    }
     const c = connectedIds();
     return c.length ? eldest(c) : null;
   };
@@ -130,7 +139,7 @@
     });
   };
   function nightStandings() {
-    return Object.keys(nightScore).map(id => nightScore[id]).sort((a, b) => b.pts - a.pts);
+    return Object.keys(nightScore).map(id => ({ id: +id, name: nightScore[id].name, pts: nightScore[id].pts })).sort((a, b) => b.pts - a.pts);
   }
 
   // generische Zeichen-Helfer (für Drawing-Render + PNG-Export)
@@ -160,7 +169,7 @@
   function saveShellSnapshot() {
     try {
       const ps = {};
-      connectedIds().forEach(id => { if (players[id].named) ps[id] = { name: players[id].name, color: players[id].color }; });
+      connectedIds().forEach(id => { if (players[id].named) ps[id] = { name: players[id].name, color: players[id].color, face: players[id].face || undefined }; });
       sessionStorage.setItem('shellSnapshot', JSON.stringify({ t: Date.now(), players: ps, host: hostId(), selected: shell.selected, cfg: gameCfg, night: nightScore }));
     } catch (e) {}
   }
@@ -171,12 +180,12 @@
     const h = hostId(), wish = {};
     namedIds().forEach(id => (shell.wishes[id] || []).forEach(k => { wish[k] = (wish[k] || 0) + 1; }));
     namedIds().forEach(id => ac.message(id, {
-      t: 'shell', cmd: 'lobby', host: id === h, name: nameOf(id), player: id, color: players[id].color, hostName: h === null ? '' : nameOf(h),
+      t: 'shell', cmd: 'lobby', host: id === h, name: nameOf(id), player: id, color: players[id].color, face: !!players[id].face, hostName: h === null ? '' : nameOf(h),
       wish, mine: shell.wishes[id] || [],
       selected: shell.selected, games: GAME_LIST, cfg: cfgFor(shell.selected),
       playerCount: namedIds().length, minOk: namedIds().length >= minFor(shell.selected),
       night: Object.keys(nightScore).length > 0,
-      roster: namedIds().sort((a, b) => a - b).map(p => ({ id: p, name: nameOf(p), color: players[p].color }))
+      roster: namedIds().sort((a, b) => a - b).map(p => ({ id: p, name: nameOf(p), color: players[p].color, away: isAway(p) }))
     }));
   }
   function sendHostUpdate() { const h = hostId(); connectedIds().forEach(id => ac.message(id, { t: 'shell', cmd: 'host', host: id === h })); }
@@ -239,6 +248,7 @@
         if (snapshot.night) nightScore = snapshot.night; // Abend-Wertung überlebt den Reload mit
       }
       players[id] = { color: snap.color || COLORS[(id - 1) % COLORS.length], name: String(snap.name || '').slice(0, 14) || ('Spieler ' + id), named: true, seq: ++joinNo };
+      if (Faces.set(id, snap.face)) players[id].face = snap.face;
       if (snapshot.host === id) host = id;   // der Host von vor dem Reload bleibt Host
       sendLobby();
       return;
@@ -247,10 +257,22 @@
     ac.message(id, { t: 'shell', cmd: 'name' });
     connectedIds().filter(o => o !== id && players[o].named).forEach(o => { if (shell.state === 'lobby') sendLobby(); });
   };
+  // Ein Handy ist weg (Bildschirm dunkel, Kamera-App, andere App), sein Platz bleibt: der Spieler bleibt in Lobby
+  // und Spiel. Ein Spiel, das für Abwesende etwas tun will (Würfelverlies: ein Bot springt ein), bekommt onAway.
+  // Zurück meldet sich das Handy selbst mit shellSync.
+  ac.onAway = (id, away) => {
+    if (!players[id] || isAway(id) === away) return;
+    if (away) players[id].away = performance.now(); else delete players[id].away;
+    if (active) { if (active.onAway) active.onAway(id, away); if (active) sendHostUpdate(); }
+    else if (shell.state === 'lobby' && players[id].named) sendLobby();
+    // wer Host ist, hängt davon ab, wie lange jemand weg ist: nach der Frist neu verteilen
+    if (away) setTimeout(() => { if (isAway(id)) { if (active) sendHostUpdate(); else if (shell.state === 'lobby') sendLobby(); } }, HOST_AWAY_MS + 50);
+  };
   ac.onDisconnect = (id) => {
     const wasNamed = players[id] && players[id].named;
     delete players[id];
     delete shell.wishes[id];
+    Faces.set(id, null);
     if (active) {
       if (active.onDisconnect) active.onDisconnect(id);
       if (active) sendHostUpdate();           // Host könnte gewechselt haben
@@ -258,6 +280,7 @@
   };
   ac.onMessage = (id, d) => {
     if (!d) return;
+    if (isAway(id)) ac.onAway(id, false);   // it talks, so it is here (the server's "back" may still be on its way)
     if (d.t === 'shellSync') {
       if (!players[id] || !players[id].named) return;
       if (!active) sendLobby();
@@ -268,8 +291,15 @@
     } else if (d.t === 'shellName') {
       if (players[id]) { players[id].name = ((d.name || '').trim().slice(0, 14)) || ('Spieler ' + id); players[id].named = true; sfx('pop'); }
       if (!active) sendLobby();
+      // wer ganz rausgefallen war und wiederkommt: hat das Spiel seinen Platz behalten, bekommt er ihn zurück
+      else if (active.canResume && active.canResume(id)) { ac.message(id, { t: 'shell', cmd: 'enterGame', game: activeKey, host: id === hostId() }); active.onReconnect(id); sendHostUpdate(); }
       else if (active.acceptsJoin) { active.onConnect && active.onConnect(id); ac.message(id, { t: 'shell', cmd: 'enterGame', game: activeKey, host: id === hostId() }); }
       else ac.message(id, { t: 'shell', cmd: 'spectate', host: id === hostId() });
+    } else if (d.t === 'shellFace') {
+      // Selfie als Avatar: jederzeit, auch mitten im Spiel (das Spiel malt es beim nächsten Bild mit)
+      if (!players[id] || !players[id].named) return;
+      if (Faces.set(id, d.url)) players[id].face = d.url; else delete players[id].face;
+      if (!active) { sfx('pop'); sendLobby(); }
     } else if (d.t === 'shellSelect' && id === hostId() && !active) {
       if (GAMES[d.game]) { shell.selected = d.game; sfx('tick'); sendLobby(); }
     } else if (d.t === 'shellWish' && !active && players[id] && players[id].named && GAMES[d.game]) {
@@ -360,7 +390,10 @@
     });
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const top = champion.list[0];
-    ctx.font = '80px system-ui,sans-serif'; ctx.fillText('👑', cv.width / 2, 150);
+    if (Faces.has(top.id)) {
+      ctx.font = '54px system-ui,sans-serif'; ctx.fillText('👑', cv.width / 2, 62);
+      drawFace(ctx, top.id, cv.width / 2, 145, 56, '#ffd60a');
+    } else { ctx.font = '80px system-ui,sans-serif'; ctx.fillText('👑', cv.width / 2, 150); }
     ctx.fillStyle = '#ffd60a'; ctx.font = 'bold 28px system-ui,sans-serif';
     ctx.fillText('Champion des Abends', cv.width / 2, 230);
     ctx.fillStyle = '#fff'; fitFont(ctx, top.name, 700, 64);
@@ -489,6 +522,28 @@
 <script src="games/verlies/art.js"></script>
 <script src="games/verlies/render.js"></script>
 <script src="games/verlies/screen.js"></script>
+<script src="games/muenzjagd/meta.js"></script>
+<script src="games/muenzjagd/levels.js"></script>
+<script src="games/muenzjagd/sim.js"></script>
+<script src="games/muenzjagd/render.js"></script>
+<script src="games/muenzjagd/screen.js"></script>
+<script src="games/spielzug/meta.js"></script>
+<script src="games/spielzug/rules.js"></script>
+<script src="games/spielzug/render.js"></script>
+<script src="games/spielzug/screen.js"></script>
+<script src="games/schaetzboerse/meta.js"></script>
+<script src="games/schaetzboerse/fragen.js"></script>
+<script src="games/schaetzboerse/rules.js"></script>
+<script src="games/schaetzboerse/render.js"></script>
+<script src="games/schaetzboerse/screen.js"></script>
+<script src="games/maskenball/meta.js"></script>
+<script src="games/maskenball/sim.js"></script>
+<script src="games/maskenball/render.js"></script>
+<script src="games/maskenball/screen.js"></script>
+<script src="games/eisstock/meta.js"></script>
+<script src="games/eisstock/sim.js"></script>
+<script src="games/eisstock/render.js"></script>
+<script src="games/eisstock/screen.js"></script>
 <script>
   // ===== Verbinden: es gibt nur einen Bildschirm, und er lässt sich nicht stehlen =====
   // Läuft schon einer, bleibt dieser Tab draußen: Dialog mit Mitschauen / Nochmal versuchen, kein Übernehmen.

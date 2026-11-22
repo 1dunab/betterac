@@ -142,7 +142,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(all.filter(p => p !== gone).some(p => /gewonnen/.test(p.$('wsText').textContent)) && p1.shown('wsRestart') && /Punkt/.test(p1.$('wsSub').textContent), 'the phones know');
   p1.$('wsRestart').click(); await sleep(80);
   check(!st().over && st().phase.kind === 'rec' && Object.keys(dbg().clips).length === 0, 'again: a fresh game, the old recordings are gone');
-  p1.$('abortBtn').click(); await sleep(150);
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
   check(w.eval('active') === null && visible(p1.dom) === 'v-shelllobby', 'abort → lobby');
 
   console.log(process.exitCode ? '❌ Wer-spricht-da-Flow fehlgeschlagen' : '✅ Alle Wer-spricht-da-Flow-Checks bestanden');

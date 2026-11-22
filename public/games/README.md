@@ -69,12 +69,21 @@ registerGame({ key: 'meingame', screen: function () {
     onMessage(id, d) {},           // message d from player id (your own t-types)
     onDisconnect(id) {},           // REQUIRED in spirit: remove the player, end the
                                    // round if too few remain (call endToLobby(msg))
+    onAway(id, away) {},           // optional: the phone went dark / into another app (true) or is
+                                   // back (false). The player stays; most games need nothing here
+                                   // (see docs/LOBBY.md#phones-that-go-dark)
     render() {},                   // called every animation frame — simulate + draw
     canSave() {}, save() {},       // optional: enables the 💾 button (see drawing/)
     _debug() { return state; }     // optional but recommended: powers dev harness bots
   };
 }});
 ```
+
+**Joining late (`acceptsJoin: true`):** the shell calls `onConnect(id)` first and tells that
+phone to enter the game afterwards, so a message you send it from inside `onConnect` is
+dropped. Remember the id and greet the phone on the next `render()` (see `late` in
+`spielzug/screen.js`). A phone that *comes back* is different: `onReconnect(id)` runs after
+the phone has entered, so it may send at once.
 
 There is **no separate tick loop** — do your simulation inside `render()` using
 `performance.now()` deltas (clamp dt: `Math.min(0.05, (now - lastT) / 1000)`).
@@ -95,8 +104,26 @@ There is **no separate tick loop** — do your simulation inside `render()` usin
 | `rr(ctx, x, y, w, h, r)` | rounded-rect path helper |
 | `fitFont(ctx, text, maxWidth, startPx)` | shrink font until text fits |
 | `drawStrokesOn(ctx, strokes, x, y, w, h)` | render normalized drawing strokes |
+| `drawFace(ctx, id, x, y, r, ring)` | the player's selfie as a circle, or their colour with their initial if they took none — see below |
+| `Faces.has(id)` | whether that player has a selfie that can be drawn (to choose between a face and your own art) |
 | `sfx(name)`, `sfx.ambient(name)` | sound engine — see the palette below |
 | `GAME_META` | all registered metadata (rarely needed) |
+
+### Selfie avatars (`core/faces.js`)
+
+Players can take a selfie in the phone's lobby. Wherever your game shows a player as a round
+thing — a figure's head, a token, a scoreboard chip — call `drawFace(ctx, id, x, y, r)`
+instead of filling a circle with `players[id].color`: with a selfie it draws the picture with
+a ring in the player's colour, without one the colour with the initial, so you never have to
+ask. `ring` is the ring's colour (`'#ffd60a'` for a winner), `false` leaves it out. If your
+own art is nicer than an initial (Münzjagd gives faceless heads two eyes), branch on
+`Faces.has(id)`. The pictures are 160 px squares, so they hold up to a radius of about 80.
+
+How it gets there: the phone crops the photo to a square (`Snap`, front camera), keeps it in
+`localStorage` and sends `shellFace { url }` (a JPEG data URL, about 8 KB; `null` removes
+it). The shell accepts it at any time, also in the middle of your game, keeps it in
+`players[id].face` and in the lobby snapshot, and forgets it when the player leaves. Dev
+pages load `core/faces.js` too and can paint stand-ins with `Faces.set(id, Faces.demo(k))`.
 
 ### Sound palette (`core/sfx.js`)
 
