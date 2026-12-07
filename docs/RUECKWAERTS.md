@@ -25,8 +25,11 @@ home Wi-Fi runs on plain http. So `core/mic.js` knows two ways:
 | live | the page is a secure context (Render, localhost) | tap to start, tap to stop, at most 4.5 s |
 | file | everywhere else | the button opens the phone's recorder app (`<input type="file" accept="audio/*" capture>`), or the camera for a short video whose sound is used (`accept="video/*"`) |
 
-iPhones offer no recorder app for sound, so there the video is the first button and the
-recorder app the fallback link; on other phones it is the other way round. Measured on an
+iPhones offer no recorder app for sound: Safari treats `accept="audio/*"` like video and opens
+the camera again ([WebKit bug 242110](https://bugs.webkit.org/show_bug.cgi?id=242110)), and a page
+cannot open Voice Memos. So on an iPhone the video is the only button (no fallback link); on
+other phones the recorder app comes first and the video is the fallback link. The live microphone
+is the only true sound recording on an iPhone, and it needs https (Render). Measured on an
 Android 10 phone over http: the recorder app returns an m4a file the browser can decode;
 the video way works too.
 
@@ -37,6 +40,13 @@ frames anew as a small audio-only `.m4a`, or as an ADTS stream. `Mic.decodeFile`
 order: for a QuickTime file the `.m4a`, ADTS, then the file as it is; for anything else the file
 as it is first. If all fail, the note on the phone carries the small print (type, size, what was
 tried and the browser's error), so a photo of the phone says where it broke.
+
+Second game night, iPhone 12: the video had no sound track at all (`vide/avc1` and four
+`meta/mebx`), so there was nothing to unpack. Such a video now gets a message of its own
+(`NoSound`): filmed without microphone, and on an iPhone where to look (Safari's microphone
+setting). The file is decoded with an `OfflineAudioContext`, and the phone no longer starts a
+live `AudioContext` before it opens the camera: it never plays sound itself, and an active one
+right before filming is a suspect for the silent video.
 
 Whatever the way, the phone ends up with raw samples. It cuts the silence at both ends,
 levels the volume, shrinks to 16 kHz mono and sends 16-bit samples as base64 in one message

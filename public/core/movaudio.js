@@ -137,7 +137,10 @@
       if (!deltas.length) deltas.push([frames.length, 1024]);
       return { rate: info.rate, channels: info.channels, aot: info.aot, asc: cfg.asc, timescale, frames, deltas };
     }
-    throw fail('kein AAC-Ton (' + (kinds.join(', ') || 'keine Spuren') + ')');
+    // no sound track at all (the phone filmed without its microphone): a reason of its own, the phone says what to check
+    const e = fail((kinds.some(k => k.indexOf('soun') === 0) ? 'kein AAC-Ton' : 'keine Tonspur') + ' (' + (kinds.join(', ') || 'keine Spuren') + ')');
+    if (!kinds.some(k => k.indexOf('soun') === 0)) e.name = 'NoSound';
+    throw e;
   }
 
   // ---------- writing ----------
