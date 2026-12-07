@@ -46,7 +46,13 @@ open an issue before starting the L ones.
 - [x] **7. Wake Lock (S)**
   Phones dim during watch-phases (Spion!), TVs start screensavers.
   *Requirement:* `navigator.wakeLock` on controller and screen, re-acquired on
-  visibilitychange; silent no-op where unsupported.
+  visibilitychange and when the system takes it away; silent no-op where unsupported.
+  Over plain http in the LAN (a TV, the phones) there is no `navigator.wakeLock`: a muted
+  looping video stands in. Chrome only keeps the display on for a muted video that covers
+  more than 20 % of the window and is 75 % visible, so it lies almost transparent over the
+  whole page, behind everything (a 2×2 video stopped working with Chrome 113). It starts at
+  once (muted autoplay needs no gesture) and is checked every 20 s. A TV's own "auto power
+  off without remote input" (Samsung Eco, LG) is a TV setting no page can reach.
 
 - [x] **8. Remember player names (S)**
   *Requirement:* controller stores the last name in `localStorage`, prefills the input,
