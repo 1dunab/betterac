@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Papageienpost Handy</title>
+<!-- The real Papageienpost phone UI fed with a made-up board (no server, no TV).
+     ?stage=teams|clue|plan|dig|sheet|wait|end   ?host=0   ?mode=coop
+     firefox --headless --window-size=400,800 --screenshot out.png "http://localhost:3000/dev-papageienpost-phone.html?stage=clue" -->
+<style>
+  html, body { margin:0; height:100%; font-family:system-ui,sans-serif; color:#fff; background:#1a1a24; -webkit-user-select:none; user-select:none; }
+  .view { display:none; flex-direction:column; height:100%; box-sizing:border-box; }
+  .view.on { display:flex; }
+  .bar { padding:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .word { font-size:22px; font-weight:800; }
+  .timer { font-size:22px; font-weight:800; min-width:46px; text-align:right; }
+  .btn { border:none; border-radius:12px; padding:12px 16px; font-size:16px; font-weight:700; background:#3a3a48; color:#fff; }
+  .btn.go { background:#30d158; color:#06250f; flex:1; }
+  .muted { opacity:.75; font-size:15px; }
+  .big { font-size:26px; font-weight:800; }
+  input[type=text] { font-size:20px; padding:14px; border-radius:12px; border:none; width:100%; max-width:340px; box-sizing:border-box; }
+</style>
+</head>
+<body>
+<script src="core/game-registry.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const VIEWS = [];
+  function showView(v) { VIEWS.forEach((n) => $('v-' + n).classList.toggle('on', n === v)); }
+  let myHost = true; function updateAbort() {}
+  let timerInt = null;
+  function startTimer(ms, el, cb) { clearInterval(timerInt); const end = performance.now() + ms; const upd = () => { const s = Math.max(0, Math.ceil((end - performance.now()) / 1000)); el.textContent = s; if (s <= 0) { clearInterval(timerInt); if (cb) cb(); } }; upd(); timerInt = setInterval(upd, 200); }
+  function stopTimer() { clearInterval(timerInt); }
+  const AirConsole = { SCREEN: 0 };
+  const sent = [];
+  const ac = { message(to, d) { sent.push(d); console.log('→ TV', JSON.stringify(d)); } };
+</script>
+<script src="games/papageienpost/meta.js"></script>
+<script src="games/papageienpost/woerter.js"></script>
+<script src="games/papageienpost/rules.js"></script>
+<script src="games/papageienpost/controller.js"></script>
+<script>
+  const q = new URLSearchParams(location.search), stage = q.get('stage') || 'dig', host = q.get('host') !== '0', coop = q.get('mode') === 'coop';
+  const C = window.CONTROLLERS.papageienpost;
+  C.activate();
+  if (stage === 'teams') {
+    C.onMessage({ t: 'ppTeams', mode: coop ? 'coop' : 'teams', mine: 0, cap: true, host, canStart: true, why: '',
+      lists: [[{ n: 'Anna', cap: false, me: false }, { n: 'Ben', cap: true, me: true }, { n: 'Finn', cap: false, me: false }], [{ n: 'Cleo', cap: true, me: false }, { n: 'Dino', cap: false, me: false }, { n: 'Eva', cap: false, me: false }]] });
+  } else {
+    const g = PapageiRules.create({ mode: coop ? 'coop' : 'teams', crews: coop ? [[1, 2, 3]] : [[1, 2, 3], [4, 5]], pool: PapageiWoerter.slice(40), seed: 4, start: 0 });
+    const st = g.state;
+    const captain = ['clue', 'plan', 'wait'].includes(stage);
+    if (stage !== 'clue' && stage !== 'plan') {
+      g.clue(1, 'Seefahrt', 2);
+      g.dig(2, st.cards.findIndex(c => c.k === 0));
+      if (stage === 'end') { g.dig(2, st.cards.findIndex(c => c.k === 3)); }
+    }
+    const me = captain ? 1 : 2;
+    C.onMessage({ t: 'ppState', mode: st.mode, team: 0, captain, host, phase: st.phase, turn: st.turn, words: st.cards.map(c => c.w),
+      open: st.cards.map(c => (c.open ? c.k : null)), key: captain || st.phase === 'over' ? st.cards.map(c => c.k) : null,
+      clue: st.clue, picks: st.picks, found: st.found, need: st.need, hints: st.hints, ms: 0, caps: ['Anna', 'Dino'],
+      over: st.phase === 'over' ? { winner: st.winner, why: st.why, rekord: false } : null });
+    if (stage === 'clue') { $('ppWord').value = 'Seefahrt'; $('ppWord').dispatchEvent(new Event('input')); document.querySelectorAll('#ppNums button')[2].click(); }
+    if (stage === 'plan') $('ppPlan').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    if (stage === 'sheet') document.querySelectorAll('#ppGrid .ppCell')[st.cards.findIndex(c => !c.open)].click();
+    void me;
+  }
+  document.title = 'PHONE-READY';
+</script>
+</body>
+</html>

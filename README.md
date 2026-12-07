@@ -98,6 +98,7 @@ sentence, every phone has the whole catalogue to browse, and everybody can wish 
 | 💰 Schätzbörse | 1+ | Guess a number in secret, then bet two chips on whose guess is closest — you can win without knowing anything, if you know who does ([notes](docs/SCHAETZBOERSE.md)) |
 | 🎭 Maskenball | 1+ | A ballroom of identical masked guests; everybody secretly steers one. Take a jewel from all five show cases without being noticed, tear the mask off whoever you suspect — but a harmless guest costs you your own ([notes](docs/MASKENBALL.md)) |
 | 🥌 Eisstock | 1+ | Everybody slides stones onto the same ice at the same time: pull on the phone, let go, and hope to stay in the rings while the others knock you out ([notes](docs/EISSTOCK.md)) |
+| 🦜 Papageienpost | 2+ | Word game on a treasure island: each captain sends one word and a number by parrot, the crew digs up the matching sites — and not the cursed grave. Two crews, or co-op against the tide ([notes](docs/PAPAGEIENPOST.md)) |
 
 Game UI is in **German** (it's a living-room game night thing) — contributions keep that
 convention, docs are in English.
