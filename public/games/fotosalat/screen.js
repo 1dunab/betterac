@@ -27,8 +27,12 @@ registerGame({ key: 'fotosalat', screen: function () {
   function remember() { game.state.players.forEach(id => { if (players[id]) { names[id] = shortName(id); colors[id] = players[id].color; } }); }
 
   // ---------- Handys ----------
+  // `key` names the phase, `tok` the very moment the host's ⏭ is meant for (phase, pair, step, riddle solved).
+  // Photos and taps carry them back: a photo for a phase that is over, or a ⏭ that arrives twice (a double tap,
+  // or several taps a phone held back while its connection came back), must not land in the next phase.
+  const tokNow = () => { const st = game.state, ph = st.phase; return st.at + ':' + (ph.i || 0) + ':' + (ph.step || 0) + ':' + (ph.solved ? 1 : 0); };
   function sendState(id, fresh) {
-    const v = game.view(id, ms()), m = Object.assign({}, v, { t: 'fsState', host: id === hostId(), key: game.state.at });
+    const v = game.view(id, ms()), m = Object.assign({}, v, { t: 'fsState', host: id === hostId(), key: game.state.at, tok: tokNow() });
     if (v.tpl) {
       if (v.tpl.art !== undefined) { const a = ART[v.tpl.art]; m.tpl = { art: 'games/fotosalat/art/' + a.f, title: a.title, by: a.by + ', ' + a.year }; }
       else {
@@ -52,7 +56,7 @@ registerGame({ key: 'fotosalat', screen: function () {
 
   // a sound for what just happened, and the winners once
   function notice() {
-    const st = game.state, ph = st.phase, key = st.at + ':' + (ph.i || 0) + ':' + (ph.step || 0) + ':' + (ph.solved ? 1 : 0);
+    const st = game.state, ph = st.phase, key = tokNow();
     if (key === seenKey) return;
     seenKey = key;
     if (ph.kind === 'show') sfx(ph.step ? 'coin' : 'whoosh');
@@ -242,14 +246,15 @@ registerGame({ key: 'fotosalat', screen: function () {
       if (d.t === 'fsHello') { remember(); sendState(id, true); }
       else if (d.t === 'fsPhoto') {
         if (typeof d.url !== 'string' || d.url.length > MAX_URL || d.url.indexOf('data:image/jpeg;base64,') !== 0) return;
+        if (d.key !== undefined && d.key !== game.state.at) { sendState(id); return; }     // meant for a phase that is over
         const ref = store(d.url), r = game.photo(id, ref, now);
         if (!r.ok) delete pics[ref]; else { if (r.old !== undefined) delete pics[r.old]; sfx('pop'); }
       }
-      else if (d.t === 'fsFocus') game.focus(id, +d.x, +d.y);
-      else if (d.t === 'fsHeart') { if (game.heart(id)) { sfx('tick'); floaters.push({ at: now, x: 560 + Math.random() * 290 }); } }
-      else if (d.t === 'fsVote') { if (game.vote(id, d.id | 0)) sfx('tick'); }
-      else if (d.t === 'fsGuess') game.guess(id, d.id | 0, now);
-      else if (d.t === 'fsNext' && host) game.skip(now);
+      else if (d.t === 'fsFocus') { if (d.key === undefined || d.key === game.state.at) game.focus(id, +d.x, +d.y); }
+      else if (d.t === 'fsHeart') { if ((d.tok === undefined || d.tok === tokNow()) && game.heart(id)) { sfx('tick'); floaters.push({ at: now, x: 560 + Math.random() * 290 }); } }
+      else if (d.t === 'fsVote') { if ((d.key === undefined || d.key === game.state.at) && game.vote(id, d.id | 0)) sfx('tick'); }
+      else if (d.t === 'fsGuess') { if (d.tok === undefined || d.tok === tokNow()) game.guess(id, d.id | 0, now); }
+      else if (d.t === 'fsNext' && host) { if (d.tok === undefined || d.tok === tokNow()) game.skip(now); }
       else if (d.t === 'fsAgain' && host && game.state.over) { newGame(); game.start(ms()); }
     },
     render() {

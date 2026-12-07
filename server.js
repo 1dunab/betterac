@@ -181,6 +181,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'message') {
       const from = ws.deviceId;
       if (from === undefined) return;   // not registered (e.g. a refused screen): nothing it sends counts
+      ws.left = false;                  // a page that still talks has not left (iOS may say goodbye and stay)
       if (msg.to === undefined || msg.to === null) {
         broadcast({ type: 'message', from, data: msg.data }, from); // broadcast()
       } else {

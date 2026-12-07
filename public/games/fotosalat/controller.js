@@ -9,9 +9,12 @@
   #fsClock { min-width:0; text-align:left; color:#ffd60a; }
   #fsBody { flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:0 14px 14px; text-align:center; }
   #fsText { font-size:24px; font-weight:800; line-height:1.2; }
-  #fsPicWrap { flex:1; min-height:0; width:100%; display:flex; align-items:center; justify-content:center; }
-  #fsPicBox { position:relative; max-width:100%; max-height:100%; display:flex; }
-  #fsPic { max-width:100%; max-height:100%; border-radius:12px; object-fit:contain; display:block; margin:auto; background:#000; }
+  /* The picture gets what is left between the texts and the buttons, and never more: fitPic() sizes it in pixels.
+     (With max-height:100% a tall phone photo kept its own size, lay over the photo button and "Nicht mehr warten"
+     and swallowed every tap.) overflow:hidden keeps the buttons free even before the picture is measured. */
+  #fsPicWrap { flex:1 1 0; min-height:0; width:100%; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  #fsPicBox { position:relative; display:flex; flex:none; }
+  #fsPic { width:0; height:0; border-radius:12px; display:block; background:#000; }
   #fsCross { position:absolute; width:54px; height:54px; margin:-27px 0 0 -27px; border:3px solid #ffd60a; border-radius:50%; box-shadow:0 0 0 2px rgba(0,0,0,.6); pointer-events:none; display:none; }
   #fsRow { display:flex; gap:10px; align-items:center; width:100%; max-width:440px; }
   #fsMine { width:64px; height:64px; border-radius:10px; object-fit:cover; display:none; }
@@ -47,6 +50,17 @@
 
   // what this phone knows beyond the TV's word: the pose it was sent, its own last photo, and for which phase
   let s = null, tplUrl = null, mine = null, mineKey = null, busy = false, note = '';
+  // shotKey: the phase the camera was opened for. The photo belongs to that phase, whatever the phone learns while the
+  // camera app is open (it may come back to a fresh page state after a reconnect, or to a phase that is over).
+  let shotKey = null;
+  // the host's ⏭: sentTok is the moment a tap was sent for (no second one for the same moment); armTok/armAt: the
+  // first of the two taps "stop waiting" needs while photos are still missing
+  // (only a short block on the phone: the TV ignores a ⏭ for a moment that is past anyway, and a tap lost on the way
+  // must not lock the button)
+  let sentTok = null, sentTokAt = 0, armTok = null, armAt = 0;
+  const ARM_MS = 4000, SENT_MS = 3000;
+  const blocked = () => !!s && sentTok === s.tok && performance.now() - sentTokAt < SENT_MS;
+  const armed = () => !!s && armTok === s.tok && performance.now() - armAt < ARM_MS;
   // The photo goes to the TV while the phone is just back from the camera app, which is exactly when its connection
   // is at its worst. So it is not "sent and forgotten": as long as the TV says it has none for this phase (done is
   // false in its fsState), the phone hands it in again.
@@ -55,7 +69,7 @@
   let sentAt = 0, tries = 0, askT = null;
   function sendPhoto() {
     sentAt = performance.now(); tries++;
-    toScreen({ t: 'fsPhoto', url: mine });
+    toScreen({ t: 'fsPhoto', url: mine, key: mineKey });
     clearTimeout(askT);
     askT = setTimeout(() => { if (s && mine && mineKey === s.key && SHOOT.includes(s.phase) && !s.confirmed) toScreen({ t: 'fsHello' }); }, 3000);
   }
@@ -68,7 +82,20 @@
   function picture(url) {
     show('fsPicWrap', !!url, 'flex');
     if (url && $('fsPic').getAttribute('src') !== url) $('fsPic').src = url;
+    if (url) requestAnimationFrame(fitPic);          // after the layout of this render: the room left for the picture
   }
+  // the picture as large as the room between texts and buttons allows, whole (also small pictures grow)
+  function fitPic() {
+    const img = $('fsPic'), wrap = $('fsPicWrap');
+    if (wrap.style.display === 'none' || !img.naturalWidth || !img.naturalHeight) return;
+    const W = wrap.clientWidth, H = wrap.clientHeight;
+    if (!W || !H) return;
+    const k = Math.min(W / img.naturalWidth, H / img.naturalHeight);
+    img.style.width = Math.max(1, Math.floor(img.naturalWidth * k)) + 'px';
+    img.style.height = Math.max(1, Math.floor(img.naturalHeight * k)) + 'px';
+  }
+  $('fsPic').addEventListener('load', fitPic);
+  window.addEventListener('resize', () => requestAnimationFrame(fitPic));
 
   function render() {
     const d = s, shoot = SHOOT.includes(d.phase);
@@ -125,22 +152,35 @@
     show('fsHeart', d.phase === 'show' && d.wertung && d.step === 1 && !d.mine);
     $('fsHeart').classList.toggle('on', !!d.hearted);
     const nextText = { show: d.step ? '⏭ Nächstes Paar' : '⏭ Aufdecken', gallery: '⏭ Weiter', riddle: d.solved !== null && d.solved !== undefined ? '⏭ Nächstes Rätsel' : '⏭ Auflösen' }[d.phase]
-      || (shoot ? '⏭ Nicht mehr warten (' + d.count + '/' + d.of + ')' : '');
+      || (shoot ? (armed() ? '⚠️ Wirklich? Nochmal tippen (' + d.count + '/' + d.of + ' Fotos)' : '⏭ Nicht mehr warten (' + d.count + '/' + d.of + ')') : '');
     show('fsNext', d.host && !!nextText); $('fsNext').textContent = nextText;
+    $('fsNext').disabled = blocked();
+    $('fsNext').style.background = armed() ? '#ff9f0a' : '';
     show('fsAgain', d.host && d.phase === 'over');
   }
 
   // ---------- Foto-Knopf ----------
   window.Snap.bind($('fsShoot'), {
-    onStart() { busy = true; note = ''; if (s) render(); },
+    onOpen() { shotKey = s && SHOOT.includes(s.phase) ? s.key : null; },
+    onStart() {
+      busy = true; note = '';
+      // back from the camera app: the connection may have died meanwhile (iPhones do not always say the page was
+      // hidden). Check it now, so the photo waits for a working socket instead of going nowhere.
+      try { if (ac.checkConnection) ac.checkConnection(); } catch (e) {}
+      if (s) render();
+    },
     onPhoto(p) {
       busy = false;
-      if (!s || !SHOOT.includes(s.phase)) { if (s) { note = 'Zu spät, die Runde ist schon vorbei.'; render(); } return; }
-      mine = p.url; mineKey = s.key; s.done = true; s.focus = { x: 0.5, y: 0.5 };
+      const key = shotKey !== null ? shotKey : (s && SHOOT.includes(s.phase) ? s.key : null);
+      // too late: the phase the camera was opened for is over. Without word from the TV yet (the page has just
+      // reconnected) the photo is sent anyway; the TV knows whether its phase is still running.
+      if (key === null || (s && (s.key !== key || !SHOOT.includes(s.phase)))) { if (s) { note = 'Zu spät, die Runde ist schon vorbei.'; render(); } return; }
+      mine = p.url; mineKey = key;
+      if (s) { s.done = true; s.focus = { x: 0.5, y: 0.5 }; }
       vib(30);
-      tries = 0;
+      tries = 0; sentAt = 0;
       sendPhoto();
-      render();
+      if (s) render();
     },
     onError(msg) { busy = false; note = '⚠️ ' + msg + ' Versuch es nochmal.'; if (s) render(); }
   });
@@ -153,7 +193,7 @@
     const x = Math.max(0, Math.min(1, (t.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (t.clientY - r.top) / r.height));
     e.preventDefault();
     s.focus = { x, y }; cross(s.focus);
-    toScreen({ t: 'fsFocus', x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 });
+    toScreen({ t: 'fsFocus', x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000, key: s.key });
   }
   $('fsPicBox').addEventListener('touchstart', setFocus);
   $('fsPicBox').addEventListener('mousedown', setFocus);
@@ -161,18 +201,31 @@
   $('fsOpts').addEventListener('click', (e) => {
     const b = e.target.closest('.btn');
     if (!b) return;
-    if (b.dataset.vote) { vib(15); toScreen({ t: 'fsVote', id: +b.dataset.vote }); }
-    else if (b.dataset.guess !== undefined) { vib(15); toScreen({ t: 'fsGuess', id: +b.dataset.guess }); }
+    if (b.dataset.vote) { vib(15); toScreen({ t: 'fsVote', id: +b.dataset.vote, key: s && s.key }); }
+    else if (b.dataset.guess !== undefined) { vib(15); toScreen({ t: 'fsGuess', id: +b.dataset.guess, tok: s && s.tok }); }
   });
-  $('fsHeart').addEventListener('click', () => { vib(20); toScreen({ t: 'fsHeart' }); });
-  $('fsNext').addEventListener('click', () => toScreen({ t: 'fsNext' }));
+  $('fsHeart').addEventListener('click', () => { vib(20); toScreen({ t: 'fsHeart', tok: s && s.tok }); });
+  // ⏭ counts once per moment. "Stop waiting" while photos are still missing needs a second tap: it sits right under
+  // the photo button, and a slip ends the round for everybody.
+  $('fsNext').addEventListener('click', () => {
+    if (!s || blocked()) return;
+    if (SHOOT.includes(s.phase) && s.count < s.of && !armed()) {
+      armTok = s.tok; armAt = performance.now(); vib(15); render();
+      setTimeout(() => { if (s) render(); }, ARM_MS + 50);
+      return;
+    }
+    armTok = null; sentTok = s.tok; sentTokAt = performance.now();
+    toScreen({ t: 'fsNext', tok: s.tok });
+    render();
+    setTimeout(() => { if (s) render(); }, SENT_MS + 50);
+  });
   $('fsAgain').addEventListener('click', () => toScreen({ t: 'fsAgain' }));
 
   registerGame({ key: 'fotosalat', controller: {
     activate() {
       // `mine` stays: activate also runs when the phone comes back into a running game (reconnect), and its photo
       // may not have reached the TV yet. A photo from an earlier phase is dropped by render (the key differs).
-      s = null; tplUrl = null; busy = false; note = ''; clearTimeout(askT);
+      s = null; tplUrl = null; busy = false; note = ''; clearTimeout(askT); sentTok = null; armTok = null;
       try { document.body.style.background = ''; } catch (e) {}
       $('fsText').textContent = '📸 Gleich geht\'s los …'; $('fsSub').textContent = ''; $('fsCap').textContent = ''; $('fsClock').textContent = '';
       ['fsPicWrap', 'fsRow', 'fsOpts', 'fsHeart', 'fsNext', 'fsAgain'].forEach(id => show(id, false));

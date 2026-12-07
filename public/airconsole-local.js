@@ -73,8 +73,11 @@
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') self._check(); });
     window.addEventListener('pageshow', function () { self._check(); });
     window.addEventListener('online', function () { self._check(); });
-    // the page really goes (closed, reloaded, another address): say goodbye, so the seat is not kept for minutes
-    window.addEventListener('pagehide', function () { self._bye(); });
+    // iOS does not always report a page as hidden while the camera sheet is up; focus comes back in any case
+    window.addEventListener('focus', function () { self._check(); });
+    // the page really goes (closed, reloaded, another address): say goodbye, so the seat is not kept for minutes.
+    // A page that goes into the back-forward cache (persisted) may well come back: it keeps its seat as "away".
+    window.addEventListener('pagehide', function (e) { if (!(e && e.persisted)) self._bye(); });
   };
   AirConsole.prototype._check = function () {
     var self = this, ws = this._ws;
@@ -86,6 +89,9 @@
     try { ws.send(JSON.stringify({ type: 'ping' })); } catch (e) { this._renew(); return; }
     this._proofTimer = setTimeout(function () { self._proofTimer = null; if (self._ws === ws && !self._proven) self._renew(); }, PROOF_MS);
   };
+  // Phones: "I have just been away" (back from the camera app): make sure the socket still leads somewhere before
+  // what is written next goes out. Cheap when it does: one ping, one pong.
+  AirConsole.prototype.checkConnection = function () { this._check(); };
   // drop the socket and open a new one right now (the server hands the seat over to it)
   AirConsole.prototype._renew = function () {
     var old = this._ws;

@@ -209,6 +209,20 @@ for (let seed = 1; seed <= 30; seed++) {
   eq(st.phase.kind, 'over', 'over');
 }
 
+// ---- a phone drops out in the middle of a copy and comes back: same picture, its photo still counts ----
+{
+  const g = mk({ spiel: 'nachmachen', vorlagen: 'posen', runden: 1 }, [1, 2, 3]), st = g.state;
+  shoot(g, [1, 2, 3], 0); g.step(R.GRACE_MS);
+  eq(st.phase.kind, 'copy', 'the poses are in, now the copies');
+  const before = JSON.stringify(st.phase.tpl[2]);
+  ok(st.phase.tpl[2].pose !== undefined, 'player 2 copies a pose');
+  g.photo(2, 77, 100); g.leave(2, 200); g.join(2);
+  eq(JSON.stringify(st.phase.tpl[2]), before, 'back again: still the same pose to copy');
+  g.skip(300);
+  const pair = st.pairs.find(p => p.by === 2);
+  ok(pair && pair.shot === 77 && JSON.stringify(pair.tpl) === before, 'the photo taken before the drop pairs with that pose');
+}
+
 // ---- many players, many rounds: paintings run out only then, and the supply starts again ----
 {
   const g = mk({ spiel: 'nachmachen', vorlagen: 'gemaelde', runden: 6 }, [1, 2, 3, 4, 5, 6, 7, 8]);

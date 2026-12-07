@@ -31,6 +31,14 @@ Some phones throw the page away while the camera app is open. The phone then loa
 the shell puts it back into the game, and the screen's answer to `fsHello` tells it where
 it was. Only the photo it was about to send is lost.
 
+iPhones in particular: a camera photo is 50 to 200 MB once decoded. `snap.js` closes the
+decoded picture, the blob URL and the canvas right after shrinking; Safari would otherwise
+keep them a while, and after a few photos iOS throws the page out of memory while the camera
+is open. Shrinking that takes longer than 30 s counts as failed, so the button cannot hang
+on "Einen Moment". Back from the camera, the phone checks its connection at once
+(`ac.checkConnection()`): iOS does not always report the page as hidden, so the usual check
+on `visibilitychange` may not run.
+
 ## Files
 
 | File | Loaded by | Owns |
@@ -94,17 +102,27 @@ Phone → screen:
 | Message | Meaning |
 |---|---|
 | `fsHello` | the phone entered the game or reloaded: answer with `fsState` (and `fsTpl`) |
-| `fsPhoto {url}` | a photo: a JPEG data URL, at most 600 000 characters |
-| `fsFocus {x, y}` | zoom riddle: where on my photo the zoom starts (0..1) |
-| `fsHeart`, `fsVote {id}` | scoring |
-| `fsGuess {id}` | riddle, photographer only: who called it (0: nobody) |
-| `fsNext`, `fsAgain` | host only: stop waiting / next pair / reveal / next riddle; play again |
+| `fsPhoto {url, key}` | a photo: a JPEG data URL, at most 600 000 characters, for the phase `key` the camera was opened in |
+| `fsFocus {x, y, key}` | zoom riddle: where on my photo the zoom starts (0..1) |
+| `fsHeart {tok}`, `fsVote {id, key}` | scoring |
+| `fsGuess {id, tok}` | riddle, photographer only: who called it (0: nobody) |
+| `fsNext {tok}`, `fsAgain` | host only: stop waiting / next pair / reveal / next riddle; play again |
+
+`key` and `tok` come from the last `fsState`. The screen ignores a message whose `key` or `tok`
+is not the current one (missing: accepted, for the dev harness bots). A phone that comes back
+from the camera app sends what it held back all at once: a photo for a phase that is over must
+not become the photo of the next one, and two ⏭ taps must not end two phases. A late photo gets
+an `fsState` back; the phone says it came too late.
+
+On the phone, "Nicht mehr warten" needs a second tap while photos are still missing: it sits
+right under the photo button. Who drops out of a copy phase and comes back keeps the picture
+they were given (their photo of it may already be in).
 
 Screen → phone:
 
 | Message | Meaning |
 |---|---|
-| `fsState {phase, key, round, rounds, wertung, host, …}` | everything this phone should show, sent to all phones whenever anything changes. `key` changes with each phase (the phone forgets its last photo then) |
+| `fsState {phase, key, tok, round, rounds, wertung, host, …}` | everything this phone should show, sent to all phones whenever anything changes. `key` changes with each phase (the phone forgets its last photo then), `tok` also with each pair, step and solved riddle |
 | `fsTpl {url}` | somebody else's pose to copy; sent once per phase and again after a reload |
 
 Per phase `fsState` also carries: `left`, `done`, `count`, `of` (photo phases); `tpl`

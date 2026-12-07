@@ -35,9 +35,12 @@ const phone = (l) => ({
   last(t) { return this.all(t).pop(); },
   send: (data) => bus.fromClient(l, JSON.stringify({ type: 'message', to: 0, data })),
   shown(id) { return this.$(id).style.display !== 'none'; },
-  // the camera app "returns" a picture: the hidden file input changes
-  async snap() {
-    const w = cs[l].window, inp = w.document.querySelector('input[type=file][accept="image/*"]:not(#faceFile)');   // not the lobby's selfie button
+  // the photo button opens the camera app, which "returns" a picture: the hidden file input changes.
+  // back: only the return, for a camera opened earlier (the phone remembers which phase it was opened for)
+  async snap(back) {
+    const w = cs[l].window;
+    if (!back) w.document.getElementById('fsShoot').click();
+    const inp = w.document.querySelector('input[type=file][accept="image/*"]:not(#faceFile)');   // not the lobby's selfie button
     Object.defineProperty(inp, 'files', { value: [{ name: 'x.jpg', type: 'image/jpeg', size: 9 }], configurable: true });
     inp.dispatchEvent(new w.Event('change'));
     await sleep(30);
@@ -102,8 +105,21 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   await p2.snap();
   p2.send({ t: 'fsNext' }); await sleep(30);
   check(st().phase.kind === 'copy', 'a guest cannot move on');
+  p3.$('fsShoot').click();     // Cleo opens the camera for her painting and takes her time
+  p1.$('fsNext').click(); await sleep(60);
+  check(st().phase.kind === 'copy' && /Wirklich/.test(p1.$('fsNext').textContent), 'photos are missing: the first tap only asks');
   p1.$('fsNext').click(); await sleep(60);
   check(st().phase.kind === 'pose' && st().pairs.length === 2, 'the host stops waiting: two pairs so far, now the poses');
+  // the host's phone held its taps back while its connection came back, then they all arrive at once:
+  // one ⏭ for the copy phase must not also end the pose phase
+  const tokCopy = p2.all('fsState').find(m => m.phase === 'copy').tok;
+  p1.send({ t: 'fsNext', tok: tokCopy }); p1.send({ t: 'fsNext', tok: tokCopy }); await sleep(40);
+  check(st().phase.kind === 'pose', 'a late or doubled ⏭ for a phase that is over changes nothing');
+  // a photo meant for the copy phase that arrives late does not count as a pose
+  p2.send({ t: 'fsPhoto', url: JPEG + 'late', key: st().at - 1 }); await sleep(40);
+  check(st().phase.shots[p2.id] === undefined, 'a late photo for an earlier phase does not land in this one');
+  await p3.snap(true);
+  check(st().phase.shots[p3.id] === undefined && /Zu spät/.test(p3.$('fsSub').textContent), "Cleo's copy comes back from the camera after the host moved on: it is not taken as her pose");
   check(/Pose/.test(p3.$('fsText').textContent) && !p3.shown('fsPicWrap') && !/Foto ist da/.test(p3.$('fsShoot').textContent), 'new phase: the phones start fresh');
 
   await p1.snap(); await p2.snap();

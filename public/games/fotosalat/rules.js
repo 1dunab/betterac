@@ -197,11 +197,13 @@
         }
       },
 
-      // who comes later takes part from the running phase on; in a copy phase they get a painting
+      // who comes later takes part from the running phase on; in a copy phase they get a painting.
+      // Who was here before (their phone dropped out and came back) keeps the picture they were given: their photo
+      // of it may already be in.
       join(id) {
         if (st.players.includes(id)) return;
         st.players.push(id); st.score[id] = st.score[id] || 0;
-        if (st.phase && st.phase.kind === 'copy') st.phase.tpl[id] = { art: draw('art') };
+        if (st.phase && st.phase.kind === 'copy' && !st.phase.tpl[id]) st.phase.tpl[id] = { art: draw('art') };
         st.rev++;
       },
       // who leaves: their photos stay in the show
