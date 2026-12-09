@@ -10,6 +10,10 @@
 //   gallery all photos of the hunt side by side
 //   zshoot  everybody photographs something in the room for the zoom riddle
 //   riddle  one photo after the other zooms out; the photographer says who called it first
+//   poker   everybody takes a selfie with a straight face                    (Mini-Lächeln)
+//   smile   and then one with the smallest smile they can manage
+//   judge   one player after the other: the TV flickers between both selfies, the others vote "smiling or not";
+//           the smile that was still recognised by the fewest wins the round
 //   over
 (function (root) {
   // ---- tunables (honest guesses until real people have played) ----
@@ -18,7 +22,12 @@
   const SHOW_MAX_MS = 30000;      // a pair stays until the host taps, at most this long
   const GALLERY_MS = 45000;
   const ZOOM_MS = 30000, SOLVED_MS = 5000, ZOOM_START = 14;      // the riddle starts 14× zoomed in
-  const SHOOT = ['pose', 'copy', 'task', 'zshoot'];
+  const VOTE_MS = 20000;          // Mini-Lächeln: at most this long to vote on one smile
+  const VOTE_GRACE_MS = 1500;     // everybody has voted: this long to change one's mind, then the verdict
+  const VERDICT_MS = 4500;        // the verdict stays, then the next smile
+  const PODIUM_MS = 15000;        // the round's smallest smile stays until the host taps, at most this long
+  const WIN_POINTS = 3, SEEN_POINTS = 1;   // with scoring: the smallest smile, any other smile that was recognised
+  const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile'];
 
   function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -28,7 +37,9 @@
     const p = [], R = cfg.runden;
     if (cfg.spiel === 'jagd') for (let r = 1; r <= R; r++) p.push({ kind: 'task', round: r }, { kind: 'gallery', round: r });
     else if (cfg.spiel === 'zoom') for (let r = 1; r <= R; r++) p.push({ kind: 'zshoot', round: r }, { kind: 'riddle', round: r });
-    else if (cfg.spiel === 'mix') p.push({ kind: 'copy', src: 'art', round: 1 }, { kind: 'show', round: 1 }, { kind: 'task', round: 2 }, { kind: 'gallery', round: 2 }, { kind: 'zshoot', round: 3 }, { kind: 'riddle', round: 3 });
+    else if (cfg.spiel === 'laecheln') for (let r = 1; r <= R; r++) p.push({ kind: 'poker', round: r }, { kind: 'smile', round: r }, { kind: 'judge', round: r });
+    else if (cfg.spiel === 'mix') p.push({ kind: 'copy', src: 'art', round: 1 }, { kind: 'show', round: 1 }, { kind: 'task', round: 2 }, { kind: 'gallery', round: 2 }, { kind: 'zshoot', round: 3 }, { kind: 'riddle', round: 3 },
+      { kind: 'poker', round: 4 }, { kind: 'smile', round: 4 }, { kind: 'judge', round: 4 });
     else {
       for (let r = 1; r <= R; r++) {
         const src = cfg.vorlagen === 'gemaelde' ? 'art' : cfg.vorlagen === 'posen' ? 'pose' : (r % 2 ? 'art' : 'pose');
@@ -44,7 +55,7 @@
   function create(o) {
     const c = o.cfg || {};
     const cfg = {
-      spiel: ['nachmachen', 'zoom', 'jagd', 'mix'].includes(c.spiel) ? c.spiel : 'nachmachen',
+      spiel: ['nachmachen', 'zoom', 'jagd', 'laecheln', 'mix'].includes(c.spiel) ? c.spiel : 'nachmachen',
       vorlagen: ['mix', 'gemaelde', 'posen'].includes(c.vorlagen) ? c.vorlagen : 'mix',
       runden: clamp(c.runden | 0 || 3, 1, 6), zeit: clamp(c.zeit | 0 || 90, 10, 600), wertung: c.wertung === 'an' || c.wertung === true
     };
@@ -52,7 +63,7 @@
     const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     const plan = planFor(cfg);
     const st = { cfg, players: o.ids.slice(), score: {}, plan, at: -1, phase: null, pairs: [], poses: {}, last: null, galleries: [], riddles: [],
-      rounds: cfg.spiel === 'mix' ? 3 : cfg.runden, over: false, rev: 0 };
+      pokers: {}, smiles: [], rounds: cfg.spiel === 'mix' ? 4 : cfg.runden, over: false, rev: 0 };
     st.players.forEach(id => { st.score[id] = 0; });
     const decks = { art: [], task: [] }, sizes = { art: o.arts || 1, task: o.tasks || 1 };
     function draw(kind) {           // no painting and no task twice, as long as the supply lasts
@@ -81,6 +92,15 @@
       if (item.kind === 'copy') return Object.assign(base, { until, shots: {}, src: item.src, tpl: deal(item.src) });
       if (item.kind === 'task') return Object.assign(base, { until, shots: {}, task: draw('task') });
       if (item.kind === 'zshoot') return Object.assign(base, { until, shots: {}, focus: {} });
+      if (item.kind === 'poker' || item.kind === 'smile') return Object.assign(base, { until, shots: {} });
+      if (item.kind === 'judge') {
+        const items = shuffle(Object.keys(st.last || {}).map(Number)).map(id => ({ id, round: item.round, poker: st.pokers[id], smile: st.last[id], votes: {}, yes: 0, no: 0, ok: false }));
+        if (!items.length) return null;
+        items.forEach(it => st.smiles.push(it));
+        const j = Object.assign(base, { items, i: 0, step: 0, stepAt: now, until: now, best: [] });
+        openVote(j, now);
+        return j;
+      }
       if (item.kind === 'show') {
         const list = st.pairs.filter(p => !p.shown);
         return list.length ? Object.assign(base, { list, i: 0, step: 0, stepAt: now }) : null;
@@ -113,6 +133,8 @@
       else if (ph.kind === 'copy') Object.keys(ph.shots).map(Number).forEach(id => st.pairs.push({ round: ph.round, by: id, tpl: ph.tpl[id], shot: ph.shots[id], hearts: [], shown: false }));
       else if (ph.kind === 'task') { st.last = ph.shots; st.lastTask = ph.task; }
       else if (ph.kind === 'zshoot') { st.last = {}; for (const id in ph.shots) st.last[id] = Object.assign({ ref: ph.shots[id] }, ph.focus[id] || { x: 0.5, y: 0.5 }); }
+      else if (ph.kind === 'poker') st.pokers = ph.shots;
+      else if (ph.kind === 'smile') st.last = ph.shots;
       else if (ph.kind === 'gallery') { if (cfg.wertung) for (const v in ph.votes) st.score[ph.votes[v]] = (st.score[ph.votes[v]] || 0) + 1; }
       next(now);
     }
@@ -130,6 +152,35 @@
     }
     const allIn = (ph) => st.players.length > 0 && st.players.every(id => ph.shots[id] !== undefined);
     const hurry = (ph, now) => { if (allIn(ph)) ph.until = Math.min(ph.until, now + GRACE_MS); };
+
+    // ---- Mini-Lächeln: one smile after the other ----
+    // who votes on a smile: everybody who is still there, except whose smile it is
+    const voters = (it) => st.players.filter(p => p !== it.id);
+    const allVoted = (it) => voters(it).every(p => it.votes[p] !== undefined);
+    function hurryVote(ph, now) { if (ph.step === 0 && allVoted(ph.items[ph.i])) ph.until = Math.min(ph.until, now + VOTE_GRACE_MS); }
+    function openVote(ph, now) { ph.step = 0; ph.stepAt = now; ph.until = now + VOTE_MS; hurryVote(ph, now); }
+    // A smile counts as recognised when at least as many saw it as did not (a tie is "just about").
+    const share = (it) => it.yes / (it.yes + it.no);
+    function verdict(ph, now) {
+      const it = ph.items[ph.i];
+      it.yes = 0; it.no = 0;
+      for (const v in it.votes) { if (it.votes[v]) it.yes++; else it.no++; }
+      it.ok = it.yes > 0 && it.yes >= it.no;
+      ph.step = 1; ph.stepAt = now; st.rev++;
+    }
+    // after the last verdict: the recognised smile with the smallest share of yes votes is the round's smallest smile
+    function podium(ph, now) {
+      const seen = ph.items.filter(it => it.ok), low = Math.min(...seen.map(share));
+      ph.best = seen.filter(it => share(it) === low).map(it => it.id);
+      if (cfg.wertung) seen.forEach(it => { st.score[it.id] = (st.score[it.id] || 0) + (ph.best.includes(it.id) ? WIN_POINTS : SEEN_POINTS); });
+      ph.step = 2; ph.stepAt = now; st.rev++;
+    }
+    function judgeOn(now) {
+      const ph = st.phase;
+      if (ph.step === 0) verdict(ph, now);
+      else if (ph.step === 1) { if (ph.i + 1 < ph.items.length) { ph.i++; openVote(ph, now); st.rev++; } else podium(ph, now); }
+      else next(now);
+    }
 
     const game = {
       state: st, cfg,
@@ -175,6 +226,14 @@
         st.rev++;
         return true;
       },
+      // Mini-Lächeln: does this player see a smile on the current pair? Can be changed until the verdict
+      smileVote(id, yes, now) {
+        const ph = st.phase, it = ph && ph.kind === 'judge' && ph.step === 0 ? ph.items[ph.i] : null;
+        if (!it || it.id === id || !st.players.includes(id)) return false;
+        it.votes[id] = !!yes;
+        hurryVote(ph, now); st.rev++;
+        return true;
+      },
       progress(now) { const ph = st.phase; return ph && ph.kind === 'riddle' ? clamp((now - ph.startAt) / ZOOM_MS, 0, 1) : 0; },
       zoom(now) { const ph = st.phase; return !ph || ph.kind !== 'riddle' || ph.solved ? 1 : Math.pow(ZOOM_START, 1 - game.progress(now)); },
 
@@ -185,6 +244,7 @@
         if (SHOOT.includes(ph.kind) || ph.kind === 'gallery') close(now);
         else if (ph.kind === 'show') showOn(now);
         else if (ph.kind === 'riddle') { if (ph.solved) riddleOn(now); else { ph.solved = { by: 0, at: now }; st.rev++; } }
+        else if (ph.kind === 'judge') judgeOn(now);
       },
       step(now) {
         const ph = st.phase;
@@ -194,6 +254,9 @@
         else if (ph.kind === 'riddle') {
           if (!ph.solved) { if (now - ph.startAt >= ZOOM_MS) { ph.solved = { by: 0, at: now }; st.rev++; } }
           else if (now - ph.solved.at >= SOLVED_MS) riddleOn(now);
+        }
+        else if (ph.kind === 'judge') {
+          if (ph.step === 0 ? now >= ph.until : now - ph.stepAt >= (ph.step === 1 ? VERDICT_MS : PODIUM_MS)) judgeOn(now);
         }
       },
 
@@ -209,6 +272,7 @@
         if (!st.players.includes(id)) return;
         st.players = st.players.filter(x => x !== id);
         if (st.phase && SHOOT.includes(st.phase.kind)) hurry(st.phase, now);
+        if (st.phase && st.phase.kind === 'judge') hurryVote(st.phase, now);
         st.rev++;
       },
       winners() {
@@ -235,6 +299,17 @@
           const it = ph.items[ph.i];
           v.i = ph.i + 1; v.n = ph.items.length; v.by = it.id; v.owner = it.id === id; v.solved = ph.solved ? ph.solved.by : null;
           v.options = st.players.filter(p => p !== it.id);
+        } else if (ph.kind === 'judge') {
+          v.i = ph.i + 1; v.n = ph.items.length; v.step = ph.step;
+          if (ph.step < 2) {
+            const it = ph.items[ph.i], vs = voters(it);
+            v.by = it.id; v.mine = it.id === id; v.voted = it.votes[id] === undefined ? null : it.votes[id];
+            v.count = vs.filter(p => it.votes[p] !== undefined).length; v.of = vs.length;
+            if (ph.step === 1) { v.yes = it.yes; v.no = it.no; v.ok = it.ok; }
+          } else {
+            const it = ph.items.find(x => x.id === id);
+            v.best = ph.best.slice(); v.smallest = ph.best.includes(id); v.result = it ? { yes: it.yes, no: it.no, ok: it.ok } : null;
+          }
         } else if (ph.kind === 'over') { v.score = st.score[id] || 0; v.won = game.winners().includes(id); }
         return v;
       }
@@ -242,6 +317,7 @@
     return game;
   }
 
-  const api = { create, planFor, mulberry32, GRACE_MS, SHOW_ORIG_MS, SHOW_MAX_MS, GALLERY_MS, ZOOM_MS, SOLVED_MS, ZOOM_START };
+  const api = { create, planFor, mulberry32, GRACE_MS, SHOW_ORIG_MS, SHOW_MAX_MS, GALLERY_MS, ZOOM_MS, SOLVED_MS, ZOOM_START,
+    VOTE_MS, VOTE_GRACE_MS, VERDICT_MS, PODIUM_MS, WIN_POINTS, SEEN_POINTS };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.FotoRules = api;
 })(typeof window !== 'undefined' ? window : globalThis);

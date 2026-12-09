@@ -1,11 +1,12 @@
 // ============ Screen-Modul: FOTOSALAT ============
-// Mini-Spiele mit der Handy-Kamera: Nachmachen, Zoom-Rätsel, Schnitzeljagd. Die Regeln (wer bekommt welches Bild,
+// Mini-Spiele mit der Handy-Kamera: Nachmachen, Zoom-Rätsel, Schnitzeljagd, Mini-Lächeln. Die Regeln (wer bekommt welches Bild,
 // wann geht es weiter, Herzen und Punkte) stehen in rules.js und laufen in Node. Diese Datei hält die Fotos,
 // spricht mit den Handys und malt die Bühne. Fotos liegen nur hier im Speicher und sind nach dem Spiel weg.
 registerGame({ key: 'fotosalat', screen: function () {
   const W = 960, H = 600;
   const MAX_URL = 600000;             // a photo message longer than this is refused (a phone sends about 30 to 130 KB)
-  const GAMES = { nachmachen: '🖼️ Nachmachen', zoom: '🔍 Zoom-Rätsel', jagd: '🏃 Schnitzeljagd', mix: '🎁 Bunte Tüte' };
+  const GAMES = { nachmachen: '🖼️ Nachmachen', zoom: '🔍 Zoom-Rätsel', jagd: '🏃 Schnitzeljagd', laecheln: '🙂 Mini-Lächeln', mix: '🎁 Bunte Tüte' };
+  const FLICKER_MS = 700;             // Mini-Lächeln: the TV switches between straight face and smile this often
   const FONT = (px, w) => (w || 'bold') + ' ' + px + 'px system-ui,sans-serif';
   const ms = () => performance.now();
 
@@ -41,6 +42,7 @@ registerGame({ key: 'fotosalat', screen: function () {
     if (v.options) m.options = v.options.map(p => ({ id: p, name: nm(p) }));
     if (v.by !== undefined) m.byName = nm(v.by);
     if (v.solved) m.solvedName = nm(v.solved);
+    if (v.best) m.bestNames = v.best.map(nm);
     ac.message(id, m);
   }
   const sendAll = () => { remember(); game.state.players.forEach(id => sendState(id)); };
@@ -57,6 +59,7 @@ registerGame({ key: 'fotosalat', screen: function () {
     seenKey = key;
     if (ph.kind === 'show') sfx(ph.step ? 'coin' : 'whoosh');
     else if (ph.kind === 'riddle') sfx(ph.solved ? (ph.solved.by ? 'coin' : 'sad') : 'whoosh');
+    else if (ph.kind === 'judge') sfx(ph.step === 0 ? 'whoosh' : ph.step === 1 ? (ph.items[ph.i].ok ? 'coin' : 'sad') : (ph.best.length ? 'fanfare' : 'sad'));
     else if (ph.kind === 'over') { sfx('fanfare'); if (!reported) { reported = true; const w = game.winners(); if (w.length) reportWinners(w); } }
     else sfx('go');
   }
@@ -89,7 +92,9 @@ registerGame({ key: 'fotosalat', screen: function () {
       pose: ['🕺 Mach eine Pose vor!', 'Die anderen müssen sie gleich nachstellen. Je schräger, desto besser.'],
       copy: ['🖼️ Stell dein Bild nach!', 'Dein Bild steht auf dem Handy. Requisiten, Helfer, alles erlaubt.'],
       task: ['🏃 Los, fotografiert:', ''],
-      zshoot: ['🔍 Fotografiert etwas hier im Raum!', 'Die anderen müssen es gleich erraten. Tippt danach auf die Stelle, an der das Zoomen anfängt.']
+      zshoot: ['🔍 Fotografiert etwas hier im Raum!', 'Die anderen müssen es gleich erraten. Tippt danach auf die Stelle, an der das Zoomen anfängt.'],
+      poker: ['😐 Pokerface!', 'Ein Selfie mit ganz neutralem Gesicht, gerade von vorn. Merkt euch, wie ihr das Handy haltet.'],
+      smile: ['🙂 Jetzt das kleinste Lächeln!', 'Gleiches Selfie, aber mit einem Lächeln, das man gerade noch sieht. Wer zu wenig lächelt, wird nicht erkannt.']
     }[ph.kind];
     c.textAlign = 'center'; c.textBaseline = 'middle';
     text(c, T[0], W / 2, 150, 44, '#fff', 'bold', W - 80);
@@ -156,6 +161,59 @@ registerGame({ key: 'fotosalat', screen: function () {
     text(c, ph.i + 1 + ' / ' + ph.items.length, W - 60, 62, 18, 'rgba(255,255,255,.6)', 'normal');
   }
 
+  // Mini-Lächeln: both selfies at the sides, and in the middle they take turns, so the smallest change jumps out
+  const flick = (now) => Math.floor(now / FLICKER_MS) % 2 === 1;
+  function flicker(c, it, now, x, y, w, h, chip) {
+    const a = pic(it.poker), b = pic(it.smile), both = ready(a) && ready(b), smiling = !both || flick(now);
+    frame(c, smiling ? b : a, x, y, w, h);
+    if (!chip || !ready(b)) return;
+    const label = smiling ? '🙂 Lächeln' : '😐 Pokerface';
+    c.font = FONT(18); const tw = c.measureText(label).width + 24;
+    rr(c, x + 12, y + 12, tw, 34, 17); c.fillStyle = smiling ? '#ffd60a' : 'rgba(255,255,255,.85)'; c.fill();
+    c.textAlign = 'left'; text(c, label, x + 24, y + 30, 18, '#10141a'); c.textAlign = 'center';
+  }
+  function drawJudge(c, ph, now) {
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (ph.step === 2) { drawPodium(c, ph, now); return; }
+    const it = ph.items[ph.i], y = 100;
+    if (ph.step === 0) text(c, '🙂 Lächelt ' + nm(it.id) + '?', W / 2, 70, 34, col(it.id), 'bold', W - 520);
+    else text(c, it.ok ? '🙂 Erkannt!' : '😐 Nicht erkannt', W / 2, 70, 38, it.ok ? '#30d158' : '#ff6b5e');
+    frame(c, pic(it.poker), 30, y + 60, 210, 280, '–');
+    text(c, it.poker !== undefined ? '😐 Pokerface' : 'kein Pokerface', 135, y + 362, 18, 'rgba(255,255,255,.7)', 'normal');
+    frame(c, pic(it.smile), 720, y + 60, 210, 280);
+    text(c, '🙂 Lächeln', 825, y + 362, 18, 'rgba(255,255,255,.7)', 'normal');
+    flicker(c, it, now, 260, y, 440, 400, true);
+    if (ph.step === 0) {
+      const vs = game.state.players.filter(p => p !== it.id), n = vs.filter(p => it.votes[p] !== undefined).length;
+      text(c, 'Seht ihr ein Lächeln? Stimmt am Handy ab · ' + n + ' / ' + vs.length, W / 2, y + 430, 20, 'rgba(255,255,255,.75)', 'normal', W - 60);
+      const left = clamp((ph.until - now) / R.VOTE_MS, 0, 1);
+      rr(c, 260, y + 406, 440, 8, 4); c.fillStyle = 'rgba(255,255,255,.12)'; c.fill();
+      rr(c, 260, y + 406, Math.max(8, 440 * left), 8, 4); c.fillStyle = left < 0.25 ? '#ff6b5e' : '#ffd60a'; c.fill();
+    } else text(c, '🙂 ' + it.yes + '      😐 ' + it.no, W / 2, y + 432, 34);
+    text(c, ph.i + 1 + ' / ' + ph.items.length, W - 60, 62, 18, 'rgba(255,255,255,.6)', 'normal');
+  }
+  // the round's result: the smallest smile that was still recognised, then everybody's tally
+  function drawPodium(c, ph, now) {
+    const best = ph.items.filter(it => ph.best.includes(it.id)).slice(0, 4);
+    text(c, best.length ? '🏆 Das kleinste Lächeln der Runde' : '😐 Kein Lächeln erkannt: alle zu klein!', W / 2, 78, 36, '#ffd60a', 'bold', W - 520);
+    if (best.length) {
+      const k = best.length, s = Math.min(300, (W - 60) / k - 20), x0 = (W - k * (s + 20) + 20) / 2;
+      best.forEach((it, i) => {
+        const x = x0 + i * (s + 20);
+        flicker(c, it, now, x, 112, s, s, true);
+        text(c, nm(it.id) + ' · ' + it.yes + ' von ' + (it.yes + it.no) + ' sahen es', x + s / 2, 112 + s + 24, 22, col(it.id), 'bold', s + 10);
+      });
+    } else text(c, '😐', W / 2, 270, 150);
+    const all = ph.items.slice().sort((a, b) => (b.ok - a.ok) || (a.yes / (a.yes + a.no || 1)) - (b.yes / (b.yes + b.no || 1)));
+    const n = all.length, tw = Math.min(150, (W - 40) / Math.max(1, n) - 10), x0 = (W - n * (tw + 10) + 10) / 2;
+    all.forEach((it, i) => {
+      const x = x0 + i * (tw + 10);
+      rr(c, x, 470, tw, 74, 14); c.fillStyle = it.ok ? col(it.id) : 'rgba(255,255,255,.08)'; c.fill();
+      text(c, nm(it.id), x + tw / 2, 492, 18, it.ok ? '#10141a' : '#fff', 'bold', tw - 12);
+      text(c, (it.ok ? '🙂 ' : '😐 ') + it.yes + ' / ' + (it.yes + it.no), x + tw / 2, 522, 18, it.ok ? '#10141a' : 'rgba(255,255,255,.7)', 'bold', tw - 12);
+    });
+  }
+
   function drawOver(c) {
     const st = game.state;
     c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -183,11 +241,12 @@ registerGame({ key: 'fotosalat', screen: function () {
     if (ph.kind === 'show') drawShow(c, ph, now);
     else if (ph.kind === 'gallery') drawGallery(c, ph);
     else if (ph.kind === 'riddle') drawRiddle(c, ph, now);
+    else if (ph.kind === 'judge') drawJudge(c, ph, now);
     else if (ph.kind === 'over') drawOver(c);
     else drawShoot(c, ph, now);
     if (ph.kind !== 'over') {
       c.textAlign = 'right'; c.textBaseline = 'middle';
-      text(c, ph.kind === 'show' || ph.kind === 'gallery' || ph.kind === 'riddle' ? 'Host tippt am Handy weiter ⏭' : 'Host kann am Handy weitermachen ⏭ oder abbrechen ✕', W - 14, H - 14, 13, 'rgba(255,255,255,.55)', 'normal');
+      text(c, ['show', 'gallery', 'riddle', 'judge'].includes(ph.kind) ? 'Host tippt am Handy weiter ⏭' : 'Host kann am Handy weitermachen ⏭ oder abbrechen ✕', W - 14, H - 14, 13, 'rgba(255,255,255,.55)', 'normal');
     }
   }
 
@@ -197,6 +256,8 @@ registerGame({ key: 'fotosalat', screen: function () {
     st.pairs.forEach(p => blocks.push({ imgs: [tplImg(p.tpl), pic(p.shot)], cap: (p.tpl.art !== undefined ? ART[p.tpl.art].title : 'Pose von ' + nm(p.tpl.by)) + ' · ' + nm(p.by) }));
     st.galleries.forEach(g => g.items.forEach(it => blocks.push({ imgs: [pic(it.ref)], cap: '„' + TASKS[g.task] + '“ · ' + nm(it.id) })));
     st.riddles.forEach(it => blocks.push({ imgs: [pic(it.ref)], cap: 'Zoom-Rätsel · ' + nm(it.id) }));
+    st.smiles.forEach(it => blocks.push({ imgs: it.poker !== undefined ? [pic(it.poker), pic(it.smile)] : [pic(it.smile)],
+      cap: 'Mini-Lächeln · ' + nm(it.id) + (it.yes + it.no ? ' · 🙂 ' + it.yes + ' von ' + (it.yes + it.no) : '') }));
     return blocks;
   }
   const loaded = () => album().filter(b => b.imgs.every(ready));
@@ -249,6 +310,7 @@ registerGame({ key: 'fotosalat', screen: function () {
       else if (d.t === 'fsHeart') { if (game.heart(id)) { sfx('tick'); floaters.push({ at: now, x: 560 + Math.random() * 290 }); } }
       else if (d.t === 'fsVote') { if (game.vote(id, d.id | 0)) sfx('tick'); }
       else if (d.t === 'fsGuess') game.guess(id, d.id | 0, now);
+      else if (d.t === 'fsSmile') { if (game.smileVote(id, !!d.yes, now)) sfx('tick'); }
       else if (d.t === 'fsNext' && host) game.skip(now);
       else if (d.t === 'fsAgain' && host && game.state.over) { newGame(); game.start(ms()); }
     },
@@ -259,7 +321,7 @@ registerGame({ key: 'fotosalat', screen: function () {
       if (game.state.rev !== sentRev) { sentRev = game.state.rev; notice(); sendAll(); }
       draw(now);
     },
-    canSave() { return started && album().length > 0 && ['show', 'gallery', 'riddle', 'over'].includes(game.state.phase.kind); },
+    canSave() { return started && album().length > 0 && ['show', 'gallery', 'riddle', 'judge', 'over'].includes(game.state.phase.kind); },
     save() { if (!loaded().length) return; const a = document.createElement('a'); a.href = buildCanvas().toDataURL('image/jpeg', 0.9); a.download = 'fotosalat.jpg'; a.click(); },
     _debug() { return { game, state: game && game.state, pics, album, buildCanvas }; }
   };

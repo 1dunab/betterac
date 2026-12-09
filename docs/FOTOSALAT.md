@@ -7,6 +7,7 @@ Mini-games with the phone camera under one entry in the menu. The host picks one
 | 🖼️ **Nachmachen** | Everybody gets a picture and re-enacts it as a photo. After the last round the show: original and copy side by side |
 | 🔍 **Zoom-Rätsel** | Everybody photographs something in the room. The TV shows a tiny cut-out and zooms out; who calls it first has it |
 | 🏃 **Schnitzeljagd** | The TV asks for "something red"; everybody runs and photographs. Then all photos hang side by side |
+| 🙂 **Mini-Lächeln** | Everybody takes two selfies: a straight face, then the smallest smile they can manage. The TV flickers between the two, the others vote "smiling or not". The smile that was still recognised, but by the fewest, wins the round |
 | 🎁 **Bunte Tüte** | One round of each |
 
 2+ phones, latecomers join the running round.
@@ -61,11 +62,12 @@ A game is a list of phases, built from the settings:
 | Nachmachen, mixed (default) | odd rounds paintings, even rounds poses, then `show` |
 | Zoom-Rätsel | (`zshoot`, `riddle`) × rounds |
 | Schnitzeljagd | (`task`, `gallery`) × rounds |
-| Bunte Tüte | `copy` (painting), `show`, `task`, `gallery`, `zshoot`, `riddle` |
+| Mini-Lächeln | (`poker`, `smile`, `judge`) × rounds |
+| Bunte Tüte | `copy` (painting), `show`, `task`, `gallery`, `zshoot`, `riddle`, `poker`, `smile`, `judge` |
 
 Every game ends with `over`. A phase with nothing to show (nobody took a photo) is skipped.
 
-- **Photo phases** (`pose`, `copy`, `task`, `zshoot`) end when the time is up, 3 s after
+- **Photo phases** (`pose`, `copy`, `task`, `zshoot`, `poker`, `smile`) end when the time is up, 3 s after
   everybody has delivered, or when the host taps "Nicht mehr warten". A second photo
   replaces the first.
 - **Dealing:** nobody gets a painting somebody else had, as long as the 27 last (eight
@@ -77,6 +79,18 @@ Every game ends with `over`. A phase with nothing to show (nobody took a photo) 
 - **riddle:** the photo starts 14× zoomed in around the point its photographer tapped and
   zooms out over 30 s. Guessing is done aloud in the room. The photographer taps the name
   of who called it first, or "nobody". Then the whole photo shows for 5 s.
+- **poker, smile:** the phone opens the camera app with the front camera (`capture="user"`;
+  a phone may ignore the hint). During `smile` the phone shows its own straight face for
+  comparison. Only who sent a smile is judged; a smile without a straight face is judged alone.
+- **judge:** one smile after the other, in random order. The TV shows both selfies at the
+  sides and flickers between them in the middle (every 0.7 s), so a tiny change jumps out.
+  Everybody but the owner votes 🙂 or 😐 and can change their mind until the verdict. The
+  verdict comes 1.5 s after the last vote, after 20 s, or when the host taps. A smile is
+  recognised when it has at least one 🙂 and no fewer 🙂 than 😐 (a tie is "just about").
+  The verdict stays 4.5 s. After the last one: the round's smallest smile, which is the
+  recognised one with the smallest share of 🙂 (ties share the win), and everybody's tally.
+  That stays until the host taps, at most 15 s. Voting happens with scoring off too: it is
+  the game.
 
 ## Scoring (setting, off by default)
 
@@ -85,6 +99,7 @@ Off: no hearts, no votes, no points, nobody wins. On:
 - show: a ❤️ from each other player per pair, one point each
 - gallery: one vote per player (not for yourself, changeable), counted when it closes
 - riddle: 3, 2 or 1 points for calling it in the first, second or last third; 1 for the photographer
+- Mini-Lächeln: 3 points for the round's smallest smile, 1 for every other recognised smile
 - the highest score is reported to the evening scoreboard
 
 ## Phone protocol
@@ -98,6 +113,7 @@ Phone → screen:
 | `fsFocus {x, y}` | zoom riddle: where on my photo the zoom starts (0..1) |
 | `fsHeart`, `fsVote {id}` | scoring |
 | `fsGuess {id}` | riddle, photographer only: who called it (0: nobody) |
+| `fsSmile {yes}` | Mini-Lächeln: do I see a smile on the current pair (not on my own) |
 | `fsNext`, `fsAgain` | host only: stop waiting / next pair / reveal / next riddle; play again |
 
 Screen → phone:
@@ -110,16 +126,21 @@ Screen → phone:
 Per phase `fsState` also carries: `left`, `done`, `count`, `of` (photo phases); `tpl`
 (`{art, title, by}` or `{pose, by}`); `task`; `focus`; `i`, `n`, `step`, `mine`,
 `hearted` (show); `options`, `voted` (gallery); `owner`, `byName`, `options`, `solved`,
-`solvedName` (riddle); `score`, `won` (over).
+`solvedName` (riddle); `i`, `n`, `step` (0 vote, 1 verdict, 2 round result), then in steps 0
+and 1 `by`, `byName`, `mine`, `voted` (true, false or null), `count`, `of` and from the verdict
+`yes`, `no`, `ok`, in step 2 `best`, `bestNames`, `smallest`, `result` (`{yes, no, ok}` of my
+own smile or null) (judge); `score`, `won` (over).
 
 ## 💾
 
 The shell's save button builds one picture from everything photographed: pairs side by
-side, hunt photos with their task, riddle photos. Offered from the first show on.
+side, hunt photos with their task, riddle photos, straight face and smile side by side with
+their tally. Offered from the first show on.
 
 ## Tunables
 
-Top of `rules.js`: grace period, show and gallery times, zoom time and start factor.
+Top of `rules.js`: grace period, show and gallery times, zoom time and start factor, the
+Mini-Lächeln vote, verdict and result times and its points. `screen.js`: `FLICKER_MS`.
 `core/snap.js`: `MAX` and `QUALITY`.
 
 ## The paintings

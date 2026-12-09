@@ -27,7 +27,8 @@ eq(kinds({ spiel: 'nachmachen', vorlagen: 'posen', runden: 2 }), 'pose copy:pose
 eq(kinds({ spiel: 'nachmachen', vorlagen: 'mix', runden: 3 }), 'copy:art pose copy:pose copy:art show over', 'mixed: painting, pose, painting');
 eq(kinds({ spiel: 'jagd', runden: 2 }), 'task gallery task gallery over', 'the hunt');
 eq(kinds({ spiel: 'zoom', runden: 1 }), 'zshoot riddle over', 'the zoom riddle');
-eq(kinds({ spiel: 'mix', runden: 5 }), 'copy:art show task gallery zshoot riddle over', 'the mixed bag: one round of each');
+eq(kinds({ spiel: 'laecheln', runden: 2 }), 'poker smile judge poker smile judge over', 'Mini-Lächeln: a straight face, the smallest smile, the vote');
+eq(kinds({ spiel: 'mix', runden: 5 }), 'copy:art show task gallery zshoot riddle poker smile judge over', 'the mixed bag: one round of each');
 
 // ---- Nachmachen with paintings ----
 {
@@ -188,7 +189,7 @@ for (let seed = 1; seed <= 30; seed++) {
 // ---- the mixed bag, joining and leaving ----
 {
   const g = mk({ spiel: 'mix' }, [1, 2]), st = g.state;
-  eq(st.rounds, 3, 'three rounds');
+  eq(st.rounds, 4, 'four rounds');
   g.join(3); g.join(3);
   ok(st.players.length === 3 && st.phase.tpl[3].art !== undefined && ![st.phase.tpl[1].art, st.phase.tpl[2].art].includes(st.phase.tpl[3].art), 'a latecomer gets a painting of their own right away');
   shoot(g, [1, 2], 0);
@@ -206,7 +207,92 @@ for (let seed = 1; seed <= 30; seed++) {
   eq(st.phase.kind, 'gallery', 'gallery'); g.skip(5002);
   eq(st.phase.kind, 'zshoot', 'then the zoom riddle'); shoot(g, st.players, 6000); g.skip(6001);
   eq(st.phase.kind, 'riddle', 'riddle'); g.skip(6002); g.skip(6003);
+  eq(st.phase.kind, 'poker', 'then the smallest smile'); shoot(g, st.players, 7000); g.skip(7001);
+  eq(st.phase.kind, 'smile', 'smile'); shoot(g, st.players, 7002); g.skip(7003);
+  eq(st.phase.kind, 'judge', 'judge'); for (let i = 0; i < 10 && st.phase.kind === 'judge'; i++) g.skip(7004 + i);
   eq(st.phase.kind, 'over', 'over');
+}
+
+// ---- Mini-Lächeln ----
+{
+  const g = mk({ spiel: 'laecheln', runden: 2, wertung: 'an' }, [1, 2, 3, 4]), st = g.state;
+  eq(st.phase.kind, 'poker', 'first the straight face');
+  ok(g.view(1, 0).phase === 'poker' && g.view(1, 0).left === 60000, 'a photo phase like the others');
+  g.photo(1, 11, 0); g.photo(2, 12, 0); g.photo(3, 13, 0);         // Dino takes no straight face
+  g.skip(100);
+  eq(st.phase.kind, 'smile', 'then the smallest smile');
+  ok(!g.smileVote(2, true, 100), 'no voting while the photos are taken');
+  g.photo(1, 21, 200); g.photo(2, 22, 200); g.photo(4, 24, 200);   // Cleo takes no smile
+  g.skip(300);
+  let ph = st.phase;
+  eq(ph.kind, 'judge', 'then the vote'); eq(ph.items.length, 3, 'only who smiled is judged');
+  const byId = {}; ph.items.forEach(it => { byId[it.id] = it; });
+  ok(byId[1].poker === 11 && byId[1].smile === 21 && byId[4].poker === undefined && byId[4].smile === 24 && !byId[3], 'each smile with its own straight face, if there is one');
+  eq(st.smiles.length, 3, 'the smiles are kept for the album');
+  eq(ph.step, 0, 'voting'); eq(ph.until, 300 + R.VOTE_MS, 'with a time limit');
+  const o = ph.items[0].id, others = [1, 2, 3, 4].filter(x => x !== o);
+  let v = g.view(o, 300), vo = g.view(others[0], 300);
+  ok(v.mine && !vo.mine && vo.by === o && vo.voted === null && vo.count === 0 && vo.of === 3 && v.i === 1 && v.n === 3, 'the phones know whose smile it is and who has voted');
+  ok(!g.smileVote(o, true, 400), 'nobody votes on their own smile'); ok(!g.smileVote(9, true, 400), 'nor a stranger');
+  ok(g.smileVote(others[0], true, 400) && g.smileVote(others[1], false, 400), 'votes');
+  eq(g.view(others[1], 400).voted, false, 'the phone knows its vote');
+  ok(g.smileVote(others[1], true, 500), 'a vote can be changed');
+  eq(ph.until, 300 + R.VOTE_MS, 'one voter missing: no hurry');
+  g.smileVote(others[2], false, 600);
+  eq(ph.until, 600 + R.VOTE_GRACE_MS, 'everybody has voted: a moment to change one\'s mind');
+  g.step(600 + R.VOTE_GRACE_MS - 1); eq(ph.step, 0, 'not yet');
+  g.step(600 + R.VOTE_GRACE_MS);
+  ok(ph.step === 1 && ph.items[0].yes === 2 && ph.items[0].no === 1 && ph.items[0].ok, 'the verdict: two of three saw it');
+  vo = g.view(others[2], 2200);
+  ok(vo.yes === 2 && vo.no === 1 && vo.ok === true, 'the phones get the verdict');
+  ok(!g.smileVote(others[2], true, 2200), 'no votes after the verdict');
+  let t = 2100 + R.VERDICT_MS;
+  g.step(t); ok(ph.i === 1 && ph.step === 0 && ph.until === t + R.VOTE_MS, 'the next smile after a moment');
+  // the second smile: a tie is "just about recognised"
+  let it = ph.items[1], vs = [1, 2, 3, 4].filter(x => x !== it.id);
+  g.smileVote(vs[0], true, t); g.smileVote(vs[1], false, t);
+  g.step(t + R.VOTE_MS);
+  ok(ph.step === 1 && it.yes === 1 && it.no === 1 && it.ok, 'time is up: the votes so far count, a tie is recognised');
+  g.skip(t + R.VOTE_MS + 1); eq(ph.i, 2, 'the host can move on');
+  // the third: nobody sees it
+  it = ph.items[2]; vs = [1, 2, 3, 4].filter(x => x !== it.id);
+  vs.forEach(x => g.smileVote(x, false, t + R.VOTE_MS + 2));
+  g.skip(t + R.VOTE_MS + 3);
+  ok(ph.step === 1 && it.yes === 0 && !it.ok, 'the host reveals early: nobody saw it');
+  g.skip(t + R.VOTE_MS + 4);
+  eq(ph.step, 2, 'after the last verdict: the smallest smile');
+  const tie = ph.items[1].id;
+  eq(ph.best.join(), String(tie), 'the recognised smile with the fewest yes votes wins');
+  ok(st.score[tie] === R.WIN_POINTS && st.score[o] === R.SEEN_POINTS && st.score[it.id] === 0, 'points: the smallest, the other recognised one, nothing for the unseen');
+  ok(g.view(tie, 0).best.join() === String(tie) && g.view(tie, 0).result.ok && !g.view(it.id, 0).result.ok && g.view(3, 0).result === null, 'the phones know the winner and their own result');
+  g.step(t + R.VOTE_MS + 4 + R.PODIUM_MS - 1); eq(st.phase.kind, 'judge', 'the podium stays');
+  g.step(t + R.VOTE_MS + 4 + R.PODIUM_MS);
+  ok(st.phase.kind === 'poker' && st.phase.round === 2, 'round two starts with a new straight face');
+  t = 100000;
+  g.photo(1, 31, t); g.photo(2, 32, t); g.skip(t);
+  g.photo(1, 41, t); g.photo(2, 42, t); g.skip(t);
+  ph = st.phase;
+  ok(ph.kind === 'judge' && ph.items.every(x => x.poker === 30 + x.id), 'round two judges against round two\'s straight faces');
+  // somebody leaves while the others vote: they no longer hold the vote up
+  it = ph.items[0]; vs = [1, 2, 3, 4].filter(x => x !== it.id);
+  g.smileVote(vs[0], true, t); g.smileVote(vs[1], true, t);
+  g.leave(vs[2], t + 10);
+  eq(ph.until, t + 10 + R.VOTE_GRACE_MS, 'the last missing voter leaves: on');
+  g.skip(t + 20); g.skip(t + 21);
+  it = ph.items[1]; g.skip(t + 22); g.skip(t + 23);
+  ok(ph.step === 2 && ph.best.join() === String(ph.items[0].id), 'nobody voted on the other: not recognised');
+  g.skip(t + 24);
+  eq(st.phase.kind, 'over', 'over');
+  eq(g.winners().join(), String(tie), 'the overall winner');
+  // nobody smiles: the judge is skipped; scoring off: votes, verdicts and a smallest smile, but no points
+  const n = mk({ spiel: 'laecheln', runden: 1 }, [1, 2]);
+  n.photo(1, 1, 0); n.skip(0); n.skip(1);
+  eq(n.state.phase.kind, 'over', 'no smiles: nothing to vote on');
+  const u = mk({ spiel: 'laecheln', runden: 1 }, [1, 2, 3]);
+  u.skip(0); shoot(u, [1, 2, 3], 1); u.skip(2);
+  ok(u.state.phase.kind === 'judge' && u.smileVote(u.state.phase.items[0].id === 1 ? 2 : 1, true, 3), 'scoring off: still a vote, it is the game');
+  for (let i = 0; i < 8; i++) u.skip(4 + i);
+  ok(u.state.over && [1, 2, 3].every(id => u.state.score[id] === 0) && u.winners().length === 0, 'but no points and no winner');
 }
 
 // ---- many players, many rounds: paintings run out only then, and the supply starts again ----
