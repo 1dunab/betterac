@@ -76,6 +76,7 @@
 </script>
 <script src="games/bandsalat/meta.js"></script>
 <script src="games/bandsalat/music.js"></script>
+<script src="games/bandsalat/vorlagen.js"></script>
 <script src="games/bandsalat/synth.js"></script>
 <script src="games/bandsalat/screen.js"></script>
 <script src="games/bandsalat/controller.js"></script>
@@ -114,8 +115,8 @@
       window.CONTROLLERS.bandsalat.activate();
       const inst = q.get('phone');
       if (inst !== 'pick') ac.message(0, { t: 'bsPick', inst });
-      if (inst === 'seq') { ac.message(0, { t: 'bsSeqPreset', k: 'beat' }); ac.message(0, { t: 'bsSeqPreset', k: 'tone' }); }
-      if (q.get('tab') === 'tone') document.querySelector('#bsOpts .bstab[data-k="tone"]').click();
+      if (inst === 'seq') { ac.message(0, { t: 'bsLoad', k: 'beat', p: 0, i: 0 }); ac.message(0, { t: 'bsLoad', k: 'mel', p: 0, i: 9 }); }
+      if (q.get('tab')) document.querySelector('#bsOpts .bstab[data-k="' + q.get('tab') + '"]').click();
     }
 
     // ---- bots: each one taps a little before the grid line, like a person who feels the beat ----
@@ -124,7 +125,7 @@
     bots.forEach(b => {
       say(b.id, { t: 'bsPick', inst: b.role });
       if (b.role === 'keys') say(b.id, { t: 'bsSet', sound: 'epiano' });
-      if (b.role === 'seq') { say(b.id, { t: 'bsSeqPreset', k: 'tone' }); }
+      if (b.role === 'seq') { say(b.id, { t: 'bsLoad', k: 'mel', p: 0, i: 9 }); }
     });
     const let_go = (b) => { b.held.forEach(n => say(b.id, { t: 'bsOff', n })); b.held = []; };
     const hold = (b, n) => { say(b.id, { t: 'bsOn', n }); b.held.push(n); };

@@ -1,3 +1,8 @@
 node_modules/
 .playwright-cli/
 output/
+
+# Bandsalat: saved songs, local template packs (e.g. transcribed from songs you do not own), recordings
+public/games/bandsalat/vorlagen/songs/
+public/games/bandsalat/vorlagen/lokal/
+mitschnitte/

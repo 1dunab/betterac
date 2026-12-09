@@ -24,15 +24,15 @@ function run(b, t0, t1, ahead) {
 // ---- styles are sane ----
 for (const k in M.STYLES) {
   const s = M.STYLES[k];
-  ok(s.chords.length === M.BARS && s.scale.length === 5 && s.bpm >= M.BPM_MIN && s.bpm <= M.BPM_MAX, k + ': four chords, five notes, a legal tempo');
+  ok(s.chords.length === M.BARS && s.scale.length === 5 && s.scale7.length === 7 && s.bpm >= M.BPM_MIN && s.bpm <= M.BPM_MAX, k + ': four chords, five and seven notes, a legal tempo');
   for (const v in s.beat) eq(s.beat[v].length, M.SPB, k + ': backing ' + v + ' has 16 steps');
   for (let ci = 0; ci < 4; ci++) {
     ok(M.chordKeys(s, ci).length >= 2, k + ': chord ' + ci + ' lights up keys');
     for (let r = 0; r < 5; r++) { const m = M.bassMidi(s, ci, r); ok(m >= 29 && m <= 52, k + ': bass note in range (' + m + ')'); }
   }
 }
-M.BEAT_PRESETS.forEach((p, i) => { for (const v in p) ok(p[v].length === 16 && M.BEAT_ROWS.includes(v), 'beat preset ' + i + ': ' + v); });
-M.TONE_PRESETS.forEach((p, i) => ok(p.every(([s, u]) => s >= 0 && s < 16 && u >= 0 && u < 5), 'tone preset ' + i + ' fits the grid'));
+eq(M.BUILTIN.join(), 'lofi,funk,techno,lager,trance', 'five built-in styles, trance among them');
+ok(M.STYLES.trance.pump > 0 && M.STYLES.trance.hall > 0 && !M.STYLES.lofi.pump && !M.STYLES.lofi.hall, 'trance pumps and has a hall, the old styles sound as before');
 
 // ---- keyboard and bass notes ----
 {
@@ -180,29 +180,95 @@ M.TONE_PRESETS.forEach((p, i) => ok(p.every(([s, u]) => s >= 0 && s < 16 && u >=
   ok(b.state.loops.length === 0 && b.state.order.join() === '2', 'who leaves takes their loops along');
 }
 
-// ---- the step grid ----
+// ---- the Baukasten: four tracks per player ----
+{
+  const b = mk();   // techno: key F (53), Fm Fm D♭ E♭
+  const KICK = M.BEAT_ROWS.indexOf('kick'), SNARE = M.BEAT_ROWS.indexOf('snare'), on = (id, k) => b.you(id, 0).spuren[k].on;
+  b.join(1); b.join(2);
+  const y0 = b.you(1, 0).spuren;
+  ok(M.KINDS.every(k => y0[k] && y0[k].bars === 1 && y0[k].on.length === 0), 'everybody starts with four empty one-bar tracks');
+  ok(y0.beat.rows === 6 && y0.bass.rows === 5 && y0.bass.mode === 'role' && y0.akk.mode === 'role' && y0.mel.mode === 'scale' && y0.mel.rows === 8, 'beat: six drums; bass and chords follow the chords; melody: the scale');
+  eq(y0.mel.lab.join(' '), 'F′ E♭ D♭ C B♭ A♭ G F', 'the melody rows are named after the notes of F minor');
+  ok(b.cell(1, 'beat', KICK, 0, 1) && b.cell(1, 'beat', SNARE, 4, 1) && b.cell(2, 'mel', 7, 2, 1), 'cells set');
+  ok(!b.cell(1, 'beat', 6, 0, 1) && !b.cell(1, 'beat', 0, 16, 1) && !b.cell(1, 'x', 0, 0, 1) && !b.cell(7, 'beat', 0, 0, 1) && !b.cell(1, 'bass', 5, 0, 1), 'outside the grid: refused');
+  let o = run(b, 0, 32 * SD - 0.13);
+  eq(o.notes.map(n => n.step + ':' + (n.v || n.sound)).join(' '), '0:kick 2:glocken 4:snare 16:kick 18:glocken 20:snare', 'tracks play every bar, without anybody picking an instrument');
+  eq(o.notes[1].midi, 65, 'melody: the bottom row is the key note, F4');
+  ok(o.notes[1].dur > 0.8 * SD && o.notes[1].dur < SD, 'a one-step note lasts a little less than a step');
+  // bass and chords follow the chord of the bar
+  b.cell(2, 'bass', 4, 0, 1);
+  b.cell(2, 'akk', 4, 8, 1); b.cell(2, 'akk', 3, 8, 1); b.cell(2, 'akk', 2, 8, 1);
+  o = run(b, 32 * SD - 0.13, 48 * SD - 0.13);                       // bar 3: D♭
+  const bs = o.notes.find(n => n.owner === 2 && n.inst === 'bass'), ak = o.notes.filter(n => n.owner === 2 && n.inst === 'akk').map(n => n.midi);
+  ok(bs && bs.sound === 'bass' && bs.midi === M.bassMidi(M.STYLES.techno, 2, 0), 'the bass track\'s bottom row is the root of D♭');
+  eq(ak.sort().join(), '61,65,68', 'three chord rows on one step: the D♭ major chord around middle C');
+  b.spurSound(2, 'bass', 'acid'); ok(!b.spurSound(2, 'bass', 'tuba') && !b.spurSound(2, 'beat', 'pad'), 'unknown sounds are refused');
+  b.spurOct(2, 'mel', 1);
+  o = run(b, 48 * SD - 0.13, 64 * SD - 0.13);
+  ok(o.notes.find(n => n.owner === 2 && n.inst === 'bass').sound === 'acid' && o.notes.find(n => n.owner === 2 && n.inst === 'mel').midi === 77, 'another sound, an octave up');
+  // note lengths: a longer note, cut by the next one in its row
+  b.cell(1, 'akk', 4, 0, 8);
+  eq(JSON.stringify(on(1, 'akk')), '[[4,0,8]]', 'a note eight steps long');
+  b.cell(1, 'akk', 4, 4, 1);
+  eq(JSON.stringify(on(1, 'akk')), '[[4,0,4],[4,4,1]]', 'a new note in its tail cuts it');
+  b.spurHold(1, 'akk', true);
+  o = run(b, 64 * SD - 0.13, 80 * SD - 0.13);
+  const held = o.notes.filter(n => n.owner === 1 && n.inst === 'akk');
+  ok(Math.abs(held[0].dur - 3.9 * SD) < 1e-9 && Math.abs(held[1].dur - 11.9 * SD) < 1e-9, 'holding: each note lasts up to the next one of the track');
+  // more bars: the bar repeats; fewer: it is cut
+  ok(b.spurBars(1, 'beat', 2) && on(1, 'beat').some(([r, s]) => r === KICK && s === 16), 'two bars: the first one is copied');
+  b.cell(1, 'beat', KICK, 24, 1);
+  o = run(b, 80 * SD - 0.13, 112 * SD - 0.13);
+  eq(o.notes.filter(n => n.owner === 1 && n.v === 'kick').map(n => n.step % 32).sort((x, y) => x - y).join(), '0,16,24', 'a two-bar track plays both bars');
+  ok(b.spurBars(1, 'beat', 1) && !on(1, 'beat').some(([, s]) => s >= 16) && !b.spurBars(1, 'beat', 3), 'back to one bar; three bars do not exist');
+  // chord tones ⇄ scale: the track starts over
+  ok(b.spurMode(2, 'mel', 'role') && b.you(2, 0).spuren.mel.rows === 5 && on(2, 'mel').length === 0 && !b.spurMode(2, 'beat', 'scale'), 'melody in chord tones: five rows, empty; the beat has no modes');
+  // a ready-made track
+  const tpl = M.newSpur('beat', { bars: 4, name: 'Test' });
+  M.setNote(tpl, KICK, 0, 1); M.setNote(tpl, KICK, 48, 1);
+  ok(b.spurLoad(1, 'beat', tpl) && !b.spurLoad(1, 'bass', tpl) && b.you(1, 0).spuren.beat.name === 'Test' && b.you(1, 0).spuren.beat.bars === 4, 'a template replaces the track (only one of its kind)');
+  M.setNote(tpl, KICK, 16, 1);
+  eq(on(1, 'beat').length, 2, 'and it is a copy');
+  b.cell(1, 'beat', KICK, 4, 1); eq(b.you(1, 0).spuren.beat.name, null, 'changed by hand it has no template name any more');
+  b.spurClear(1, 'beat'); eq(on(1, 'beat').length, 0, 'cleared');
+  b.clear();
+  ok(M.KINDS.every(k => on(1, k).length === 0 && on(2, k).length === 0), 'the host\'s broom clears everybody\'s tracks');
+}
+
+// ---- styles mid-song, styles from packs, a saved song ----
 {
   const b = mk();
-  b.join(1); b.join(2);
-  ok(b.cell(1, 'beat', 4, 0, 1) && b.cell(1, 'beat', 3, 4, 1) && b.cell(2, 'tone', 4, 2, 1), 'cells set');
-  ok(!b.cell(1, 'beat', 5, 0, 1) && !b.cell(1, 'beat', 0, 16, 1) && !b.cell(1, 'x', 0, 0, 1) && !b.cell(7, 'beat', 0, 0, 1), 'outside the grid: refused');
-  let o = run(b, 0, 32 * SD - 0.13);
-  eq(o.notes.map(n => n.step + ':' + (n.v || n.sound)).join(' '), '0:kick 2:glocken 4:snare 16:kick 18:glocken 20:snare', 'patterns play every bar, without anybody picking an instrument');
-  eq(o.notes[1].midi, M.keyMidi(M.STYLES.techno, 5, 0), 'pling: bottom row is the key note, an octave up');
-  b.seqSound(2, 'bass'); b.seqSound(2, 'tuba');
-  o = run(b, 32 * SD - 0.13, 48 * SD - 0.13);
-  const bs = o.notes.find(n => n.owner === 2);
-  ok(bs.sound === 'bass' && bs.midi === M.bassMidi(M.STYLES.techno, 2, 0) && bs.dur > 0, 'as a bass the bottom row is the chord\'s root');
-  b.cell(1, 'beat', 4, 0, 0);
-  eq(b.you(1, 0).seq.beat.split('1').length - 1, 1, 'a cell switched off');
-  b.seqPreset(1, 'beat');
-  const y = b.you(1, 0).seq.beat;
-  eq(y.slice(4 * 16), 'x...x...x...x...'.replace(/x/g, '1').replace(/\./g, '0'), 'preset 1: four on the floor in the kick row');
-  b.seqPreset(1, 'beat'); ok(b.you(1, 0).seq.beat !== y, 'the next press brings the next preset');
-  b.seqPreset(1, 'tone'); eq(b.you(1, 0).seq.tone.split('1').length - 1, M.TONE_PRESETS[0].length, 'a tone preset');
-  b.seqClear(1, 'beat'); eq(+b.you(1, 0).seq.beat, 0, 'cleared');
-  b.clear();
-  eq(+b.you(2, 0).seq.tone + +b.you(1, 0).seq.tone, 0, 'the host\'s broom clears everybody\'s');
+  b.join(1);
+  b.cell(1, 'bass', 4, 0, 1);
+  run(b, 0, 20 * SD);
+  ok(b.setStyle('trance', 20 * SD) && b.style.label === '🌀 Trance' && b.tr.bpm === 138 && b.state.styleKey === 'trance', 'the host switches to trance: its tempo');
+  near(b.stepOf(20 * SD), 20, 'the steps run on');
+  ok(!b.setStyle('nope', 21 * SD), 'unknown styles are refused');
+  const st8 = M.addStyle('pack:acht', { label: 'Acht', bpm: 200, pc: 2, minor: true, chords: 'Dm F C G A♭ B♭ C Dm X'.split(' ').map((n, i) => ({ name: n, root: [0, 3, 10, 5, 6, 8, 10, 0, 0][i], minor: n.endsWith('m') })) });
+  ok(st8.chords.length === M.MAX_CHORDS && st8.bpm === M.BPM_MAX && st8.key === 62 && st8.scale === M.MINOR, 'a pack style: at most eight chords, a legal tempo, the key note in the usual octave (D = 62)');
+  const c = M.create({ style: 'pack:acht', backing: 'off', t: 0 });
+  eq(c.chordAt(7 * 16) + ',' + c.chordAt(8 * 16) + ',' + c.barInfo(7 * 16 * 15 / 180).next, '7,0,Dm', 'eight chords, one per bar, then round again');
+  // export and load
+  const d = mk();
+  d.join(1); d.join(2);
+  d.cell(1, 'beat', M.BEAT_ROWS.indexOf('kick'), 0, 1); d.cell(2, 'mel', 7, 0, 4); d.setBpm(130, 0);
+  const ex = d.exportSong();
+  ok(ex.style === 'techno' && ex.bpm === 130 && ex.parts.length === 2 && ex.parts[0].owner === 1 && ex.parts[1].spur.kind === 'mel', 'the export holds style, tempo and the tracks that are not empty');
+  const e = M.create({ style: 'lofi', backing: 'off', t: 0 });
+  e.join(5);
+  ok(e.songLoad({ name: 'Mein Song', style: 'techno', bpm: 120, spuren: ex.parts.map(p => Object.assign({}, p.spur, { wer: 'Ana' })),
+    loops: [{ inst: 'drums', sound: 'piano', bars: 1, events: [{ pos: 8, n: 1, oct: 0, dur: 0 }] }, { inst: 'tuba', bars: 1, events: [] }] }, 0), 'a song is loaded');
+  ok(e.state.styleKey === 'techno' && e.tr.bpm === 120 && e.state.song.spuren.length === 2 && e.state.song.spuren[0].wer === 'Ana' && e.state.loops.length === 1, 'with its style, tempo, tracks and (only sane) loops');
+  const SD2 = 15 / 120;
+  let o = run(e, 0, 16 * SD2 - 0.13);
+  eq(o.notes.filter(n => n.owner === M.SONG).map(n => n.step + ':' + (n.v || n.sound)).sort().join(' '), '0:glocken 0:kick 8:snare', 'the song plays in a lane of its own, its loop from the first bar on');
+  e.songMute(1, true);
+  o = run(e, 16 * SD2 - 0.13, 32 * SD2 - 0.13);
+  ok(!o.notes.some(n => n.owner === M.SONG && n.sound === 'glocken'), 'a muted track of the song is silent');
+  e.leave(5, 33 * SD2);
+  ok(e.state.song && e.state.loops.length === 1, 'the song stays when people go');
+  e.join(6); e.clear();
+  ok(!e.state.song && !e.state.loops.length, 'the broom clears it');
 }
 
 // ---- backing, bar lines ----
@@ -223,7 +289,7 @@ M.TONE_PRESETS.forEach((p, i) => ok(p.every(([s, u]) => s >= 0 && s < 16 && u >=
 // ---- the finale ----
 {
   const b = mk({ backing: 'click' });
-  b.join(1); b.pick(1, 'drums', 0); b.cell(1, 'beat', 4, 0, 1);
+  b.join(1); b.pick(1, 'drums', 0); b.cell(1, 'beat', M.BEAT_ROWS.indexOf('kick'), 0, 1);
   run(b, 0, 20 * SD);
   b.rec(1, 20 * SD);
   b.finale(20 * SD);

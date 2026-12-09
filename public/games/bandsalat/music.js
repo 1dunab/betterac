@@ -1,29 +1,45 @@
-// ===== Bandsalat rules: styles, scales, chords, the bar clock, the grid, loops and step patterns =====
+// ===== Bandsalat rules: styles, scales, chords, the bar clock, the grid, loops and the Baukasten's tracks =====
 // No DOM and no sound, so it runs in Node (test-bandsalat.js). Time comes in from outside, in seconds.
-// A step is a sixteenth; 16 steps are a bar; the chords go round every four bars.
+// A step is a sixteenth; 16 steps are a bar; one chord per bar, the chords of a style go round (1 to 8 of them).
 (function (root) {
   // ---- tunables (honest guesses until real people have played) ----
-  const SPB = 16, BARS = 4;
+  const SPB = 16, BARS = 4;          // BARS: the built-in styles' round of chords
   const COMP = 0.04;                 // a tap is assumed to have happened this many seconds before it arrives at the TV
   const MAX_LOOPS = 3;               // recorded loops per player
   const REC_GAP = 2;                 // a recording starts at the next bar line that is at least this many steps away
-  const BPM_MIN = 60, BPM_MAX = 160;
+  const BPM_MIN = 60, BPM_MAX = 180;
   const MIN_HOLD = 0.5;              // shortest held note, in steps
   const SLEEP = 4 * SPB;             // more steps than this in one go: the tab slept, the gap is skipped
-  const VEL = { live: 1, loop: 0.8, seq: 0.8, backing: 0.4, finale: 1 };
-  const ROWS = 5;                    // rows of a step pattern
+  const VEL = { live: 1, loop: 0.8, seq: 0.8, song: 0.8, backing: 0.4, finale: 1 };
+  const MAX_BARS = 8;                // longest Baukasten track
+  const MAX_LEN = 64;                // longest note in a track, in steps
+  const MAX_CHORDS = 8;
+  const SONG = -1;                   // owner of a loaded song's tracks and loops: nobody, they stay when people go
 
   const DRUMS = ['kick', 'snare', 'hat', 'openhat', 'tom', 'crash'];
   const PERC = ['shaker', 'tamb', 'cowbell', 'clap'];
-  const BEAT_ROWS = ['openhat', 'hat', 'clap', 'snare', 'kick'];       // top to bottom on the phone
   const KEY_SOUNDS = ['piano', 'epiano', 'orgel', 'synth', 'glocken'];
-  const TONE_SOUNDS = ['pling', 'synth', 'bass'];
   // n: how many pads; hold: the note lasts as long as the finger stays down
   const INSTS = { drums: { n: 6 }, keys: { n: 10, hold: true }, bass: { n: 5, hold: true }, perc: { n: 4 }, seq: { n: 0 } };
 
-  const MINOR = [0, 3, 5, 7, 10], MAJOR = [0, 2, 4, 7, 9];              // five-note scales: nothing in them sounds wrong
+  // ---- the Baukasten: four tracks per player ----
+  // drum: one row per drum. role: the tones of the bar's chord (they follow the chords, nothing can sound wrong).
+  // scale: the seven steps of the key's scale, fixed tones (8 rows: one octave and the next key note, or 15: two).
+  const KINDS = ['beat', 'bass', 'akk', 'mel'];
+  const BEAT_ROWS = ['crash', 'openhat', 'hat', 'clap', 'snare', 'kick'];   // top to bottom on the phone
+  const ROLE_ROWS = ['okt', 'wuerze', 'quinte', 'terz', 'grund'];          // top to bottom; role = 4 - row
+  const SPUR_MODE = { beat: 'drum', bass: 'role', akk: 'role', mel: 'scale' };
+  const SPUR_SOUNDS = { beat: [], bass: ['bass', 'sub', 'acid', 'rollbass'], akk: ['pad', 'supersaw', 'pluck', 'epiano', 'orgel', 'piano'],
+    mel: ['glocken', 'lead', 'pluck', 'synth', 'supersaw', 'piano'] };
+  const REG = { bass: 28, akk: 52, mel: 64 };   // a track's key note (scale) or chord root (role) sits in the octave from here
+  const NOTE_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'H'];   // German: H is B
+  const SHARP_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'H'];
+
+  const MINOR = [0, 3, 5, 7, 10], MAJOR = [0, 2, 4, 7, 9];              // five-note scales for the live keyboard
+  const MINOR7 = [0, 2, 3, 5, 7, 8, 10], MAJOR7 = [0, 2, 4, 5, 7, 9, 11]; // seven-note scales for the Baukasten
   const ch = (name, root, minor) => ({ name, root, minor: !!minor });  // root: semitones above the key note
   const pat = (s) => s.split('').map(c => c === 'x' ? 1 : 0);
+  // swing: odd sixteenths come late. pump: how deep everything but the drums ducks under a kick. hall: reverb and echo
   const STYLES = {
     lofi: { label: '☕ Lofi', bpm: 80, swing: 0.18, key: 57, scale: MINOR, kit: 'soft', bass: 'round',
       chords: [ch('Am', 0, 1), ch('F', 8), ch('C', 3), ch('Em', 7, 1)],
@@ -36,35 +52,42 @@
       beat: { kick: pat('x...x...x...x...'), snare: pat('................'), hat: pat('..x...x...x...x.') } },
     lager: { label: '🔥 Lagerfeuer', bpm: 96, swing: 0.06, key: 60, scale: MAJOR, kit: 'tight', bass: 'round',
       chords: [ch('C', 0), ch('G', 7), ch('Am', 9, 1), ch('F', 5)],
-      beat: { kick: pat('x.......x.x.....'), snare: pat('....x.......x...'), hat: pat('x...x...x...x...') } }
+      beat: { kick: pat('x.......x.x.....'), snare: pat('....x.......x...'), hat: pat('x...x...x...x...') } },
+    trance: { label: '🌀 Trance', bpm: 138, swing: 0, key: 57, scale: MINOR, kit: 'trance', bass: 'sub', pump: 0.5, hall: 1,
+      chords: [ch('Am', 0, 1), ch('F', 8), ch('C', 3), ch('G', 10)],
+      beat: { kick: pat('x...x...x...x...'), hat: pat('..x...x...x...x.') } }
   };
-
-  // ready-made patterns for the step grid, rows as on the phone
-  const BEAT_PRESETS = [
-    { kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..x...x...x...x.' },
-    { kick: 'x.....x.x.......', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' },
-    { kick: 'x..x..x...x.....', snare: '....x..x.x..x...', hat: 'x.x.x.x.x.x.x.x.', clap: '....x.......x...' },
-    { kick: 'x.........x.....', snare: '........x.......', hat: 'x...x...x...x...', openhat: '..............x.' }
-  ];
-  const TONE_PRESETS = [        // [step, pitch 0..4 from low to high]
-    [[0, 0], [3, 2], [6, 4], [8, 0], [11, 2], [14, 3]],
-    [[0, 0], [2, 1], [4, 2], [6, 3], [8, 4], [10, 3], [12, 2], [14, 1]],
-    [[0, 0], [4, 0], [7, 2], [8, 0], [12, 0], [14, 4]],
-    [[0, 4], [3, 4], [6, 2], [10, 3], [12, 0]]
-  ];
+  const BUILTIN = Object.keys(STYLES);
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const mod = (a, n) => ((a % n) + n) % n;
-  const zeros = () => new Array(ROWS * SPB).fill(0);
-  const cells = (a) => a.join('');
+
+  function finishStyle(s) {
+    s.scale7 = s.scale === MAJOR ? MAJOR7 : MINOR7;
+    s.swing = s.swing || 0; s.pump = s.pump || 0; s.hall = s.hall || 0;
+    if (!s.beat) s.beat = { kick: pat('x...x...x...x...'), hat: pat('..x...x...x...x.') };
+    return s;
+  }
+  BUILTIN.forEach(k => finishStyle(STYLES[k]));
+  // a style from a template pack: { label, bpm, pc (key note 0..11), minor, chords: [{ name, root (0..11 above the key), minor }],
+  // kit, bass, swing, pump, hall }. Its key note lands in the same octave as the built-in ones.
+  function addStyle(key, d) {
+    if (!d || !Array.isArray(d.chords) || !d.chords.length) return null;
+    STYLES[key] = finishStyle({ label: String(d.label || key).slice(0, 40), bpm: clamp(Math.round(+d.bpm || 120), BPM_MIN, BPM_MAX),
+      swing: clamp(+d.swing || 0, 0, 0.3), key: 52 + mod((d.pc | 0) - 4, 12), scale: d.minor === false ? MAJOR : MINOR,
+      kit: d.kit || 'tight', bass: d.bass || 'round', pump: clamp(+d.pump || 0, 0, 0.8), hall: clamp(+d.hall || 0, 0, 1.5),
+      chords: d.chords.slice(0, MAX_CHORDS).map(c => ch(String(c.name || '?').slice(0, 8), mod(c.root | 0, 12), c.minor)), pack: true });
+    return STYLES[key];
+  }
 
   function keyMidi(style, deg, oct) { return style.key + style.scale[mod(deg, 5)] + 12 * Math.floor(deg / 5) + 12 * (oct || 0); }
   // role: 0 root, 1 third, 2 fifth, 3 spice (the seventh in minor, the sixth in major), 4 octave
+  const roleStep = (c, role) => [0, c.minor ? 3 : 4, 7, c.minor ? 10 : 9, 12][clamp(role | 0, 0, 4)];
   function bassMidi(style, ci, role) {
     const c = style.chords[ci];
     let base = style.key + c.root;
     while (base >= 41) base -= 12;
-    return base + [0, c.minor ? 3 : 4, 7, c.minor ? 10 : 9, 12][clamp(role | 0, 0, 4)];
+    return base + roleStep(c, role);
   }
   // which of the ten keyboard keys belong to a chord (the phone lights them up)
   function chordKeys(style, ci) {
@@ -73,14 +96,86 @@
     for (let d = 0; d < 10; d++) if (tones.includes(mod(style.scale[d % 5], 12))) out.push(d);
     return out;
   }
+  const inReg = (m, lo) => lo + mod(m - lo, 12);
+  // a note's name as the key spells it: flats in F, B♭, E♭, A♭, D♭, G♭ major and their minor keys, else sharps
+  function noteName(pc, keyPc, minor) { return ([5, 10, 3, 8, 1, 6].includes(mod(keyPc + (minor ? 3 : 0), 12)) ? NOTE_NAMES : SHARP_NAMES)[mod(pc, 12)]; }
+  // the pitch of row r of a track during chord ci
+  function spurMidi(style, sp, ci, r) {
+    const up = 12 * (sp.oct || 0);
+    if (sp.mode === 'role') {
+      const role = 4 - r, c = style.chords[ci];
+      if (sp.kind === 'bass') return bassMidi(style, ci, role) + up;
+      return inReg(style.key + c.root, REG[sp.kind]) + roleStep(c, role) + up;
+    }
+    const d = sp.rows - 1 - r;
+    return inReg(style.key, REG[sp.kind]) + style.scale7[d % 7] + 12 * Math.floor(d / 7) + up;
+  }
+  // what the phone writes next to each row
+  function spurLabels(style, sp) {
+    if (sp.mode === 'drum') return ['Becken', 'HH offen', 'Hi-Hat', 'Clap', 'Snare', 'Kick'];
+    if (sp.mode === 'role') return ['Okt', 'Würze', 'Quinte', 'Terz', 'Grund'];
+    const out = [];
+    for (let r = 0; r < sp.rows; r++) { const d = sp.rows - 1 - r; out.push(noteName(style.key + style.scale7[d % 7], style.key, style.scale === MINOR) + (d >= 14 ? '″' : d >= 7 ? '′' : '')); }
+    return out;
+  }
+
+  // ---- tracks ----
+  function newSpur(kind, o) {
+    o = o || {};
+    const mode = kind === 'beat' ? 'drum' : (o.mode === 'role' || o.mode === 'scale' ? o.mode : SPUR_MODE[kind]);
+    const rows = mode === 'drum' ? BEAT_ROWS.length : mode === 'role' ? ROLE_ROWS.length : (o.rows === 15 ? 15 : 8);
+    const bars = [1, 2, 4, 8].includes(o.bars) ? o.bars : 1;
+    const sounds = SPUR_SOUNDS[kind];
+    return { kind, mode, rows, bars, cells: new Array(rows * SPB * bars).fill(0), acc: null,
+      sound: sounds.includes(o.sound) ? o.sound : (sounds[0] || null), hold: !!o.hold, oct: clamp(o.oct | 0, -2, 2),
+      vel: o.vel > 0 ? clamp(+o.vel, 0.2, 1) : 1, name: o.name ? String(o.name).slice(0, 40) : null, mute: false };
+  }
+  const isSpur = (sp) => !!sp && KINDS.includes(sp.kind) && Array.isArray(sp.cells) && sp.cells.length === sp.rows * SPB * sp.bars;
+  const spurEmpty = (sp) => !sp.cells.some(Boolean);
+  const spurCount = (sp) => sp.cells.filter(Boolean).length;
+  function clearSpur(sp) { sp.cells.fill(0); sp.acc = null; sp.name = null; }
+  // a note at (r, s): it cuts a longer note of the same row that is still sounding there, and ends before the next one
+  function setNote(sp, r, s, len, accent) {
+    const W = SPB * sp.bars, row = r * W;
+    if (!len) { sp.cells[row + s] = 0; if (sp.acc) sp.acc[row + s] = 0; return; }
+    for (let b = s - 1; b >= 0 && b >= s - MAX_LEN; b--) if (sp.cells[row + b]) { if (b + sp.cells[row + b] > s) sp.cells[row + b] = s - b; break; }
+    let l = clamp(len | 0, 1, Math.min(MAX_LEN, W - s));
+    for (let a = s + 1; a < s + l; a++) if (sp.cells[row + a]) { l = a - s; break; }
+    sp.cells[row + s] = l;
+    if (accent) { if (!sp.acc) sp.acc = new Array(sp.cells.length).fill(0); sp.acc[row + s] = 1; }
+    else if (sp.acc) sp.acc[row + s] = 0;
+  }
+  // longer: the bars repeat; shorter: cut (and notes cut at the end)
+  function resize(sp, bars) {
+    const W0 = SPB * sp.bars, W = SPB * bars, cells = new Array(sp.rows * W).fill(0), acc = sp.acc ? new Array(sp.rows * W).fill(0) : null;
+    for (let r = 0; r < sp.rows; r++) for (let s = 0; s < W; s++) {
+      const src = r * W0 + (s % W0);
+      if (sp.cells[src]) cells[r * W + s] = Math.min(sp.cells[src], W - s);
+      if (acc) acc[r * W + s] = sp.acc[src];
+    }
+    sp.bars = bars; sp.cells = cells; sp.acc = acc;
+  }
+  // how many steps a note of a holding track lasts: up to the next note of the track
+  function holdSteps(sp, step) {
+    const W = SPB * sp.bars, col = mod(Math.round(step), W);
+    for (let d = 1; d < W; d++) { const c = (col + d) % W; for (let r = 0; r < sp.rows; r++) if (sp.cells[r * W + c]) return d; }
+    return W;
+  }
+  function encSpur(style, sp) {
+    const W = SPB * sp.bars, on = [];
+    for (let r = 0; r < sp.rows; r++) for (let s = 0; s < W; s++) { const l = sp.cells[r * W + s]; if (l) on.push(sp.acc && sp.acc[r * W + s] ? [r, s, l, 1] : [r, s, l]); }
+    return { mode: sp.mode, rows: sp.rows, bars: sp.bars, sound: sp.sound, hold: sp.hold, oct: sp.oct, name: sp.name, lab: spurLabels(style, sp), on };
+  }
+  function copySpur(sp) { return Object.assign({}, sp, { cells: sp.cells.slice(), acc: sp.acc ? sp.acc.slice() : null }); }
 
   function create(o) {
     o = o || {};
-    const styleKey = STYLES[o.style] ? o.style : 'lofi', style = STYLES[styleKey];
+    const styleKey = STYLES[o.style] ? o.style : 'lofi';
+    let style = STYLES[styleKey];
     const grid = o.grid === 0 || o.grid === 2 ? o.grid : 1;        // 1: sixteenths, 2: eighths, 0: off
     const backing = ['off', 'click', 'beat'].includes(o.backing) ? o.backing : 'click';
     const tr = { bpm: style.bpm, t0: o.t || 0, s0: 0 };
-    const st = { styleKey, style, grid, backing, players: {}, order: [], loops: [], over: false, finalAt: null, bar: 0 };
+    const st = { styleKey, style, grid, backing, players: {}, order: [], loops: [], song: null, over: false, finalAt: null, bar: 0 };
     let cursor = 0, lastBar = -1, nextId = 1;
 
     const stepDur = () => 15 / tr.bpm;
@@ -90,42 +185,45 @@
       const r = Math.round(step), odd = Math.abs(step - r) < 1e-6 && (r & 1);
       return tr.t0 + (step - tr.s0 + (odd ? style.swing : 0)) * stepDur();
     }
-    const chordAt = (step) => mod(Math.floor(step / SPB), BARS);
+    const chordAt = (step) => mod(Math.floor(step / SPB), style.chords.length);
     const loopsOf = (id) => st.loops.filter(l => l.owner === id);
 
     // one sounding note, ready for the synth and the stage. h: height in the player's lane, 0 low to 1 high
     function mk(owner, inst, n, step, src, x) {
       x = x || {};
-      const ci = chordAt(step + 1e-6), p = st.players[owner];
+      const ci = chordAt(step + 1e-6);
       const e = { t: timeOf(step), step, owner, inst, n, src, vel: VEL[src] || 1 };
       if (inst === 'drums') { e.v = DRUMS[n]; e.h = n / 5; }
       else if (inst === 'perc') { e.v = PERC[n]; e.h = n / 3; }
-      else if (inst === 'beat') { e.v = BEAT_ROWS[n]; e.h = 1 - n / 4; }
       else if (inst === 'backing' || inst === 'click') { e.v = x.v; e.h = 0; }
       else if (inst === 'keys') { e.sound = x.sound || 'piano'; e.midi = keyMidi(style, n, x.oct); e.h = clamp((n + 5 + 5 * (x.oct || 0)) / 19, 0, 1); }
       else if (inst === 'bass') { e.sound = 'bass'; e.midi = bassMidi(style, ci, n); e.h = n / 4; }
-      else if (inst === 'tone') {
-        const s = p ? p.seq.sound : 'pling', up = 4 - n;
-        if (s === 'bass') { e.sound = 'bass'; e.midi = bassMidi(style, ci, up); }
-        else if (s === 'synth') { e.sound = 'synth'; e.midi = keyMidi(style, up, 0); }
-        else { e.sound = 'glocken'; e.midi = keyMidi(style, up + 5, 0); }
-        e.h = up / 4; x.dur = 0.9;
-      }
       if (x.dur) e.dur = x.dur * stepDur();
       return e;
     }
+    // a note of a Baukasten track
+    function spurNote(owner, sp, r, step, len, accent) {
+      const e = { t: timeOf(step), step, owner, inst: sp.kind, n: r, src: owner === SONG ? 'song' : 'seq',
+        vel: Math.min(1, VEL.seq * sp.vel * (accent ? 1.25 : 1)), h: (sp.rows - 1 - r) / (sp.rows - 1) };
+      if (sp.mode === 'drum') e.v = BEAT_ROWS[r];
+      else {
+        e.sound = sp.sound; e.midi = spurMidi(style, sp, chordAt(step + 1e-6), r);
+        e.dur = Math.max(0.5, (sp.hold ? holdSteps(sp, step) : len) - 0.1) * stepDur();
+      }
+      return e;
+    }
+    function spurNotes(owner, sp, s, notes) {
+      if (sp.mute) return;
+      const W = SPB * sp.bars, col = mod(s, W);
+      for (let r = 0; r < sp.rows; r++) { const len = sp.cells[r * W + col]; if (len) notes.push(spurNote(owner, sp, r, s, len, sp.acc && sp.acc[r * W + col])); }
+    }
 
     function collect(from, to, notes) {
-      // step patterns and the backing sit on whole steps
+      // tracks and the backing sit on whole steps
       for (let s = Math.ceil(from); s < to; s++) {
         const col = mod(s, SPB);
-        for (const id of st.order) {
-          const q = st.players[id].seq;
-          for (let r = 0; r < ROWS; r++) {
-            if (q.beat[r * SPB + col]) notes.push(mk(id, 'beat', r, s, 'seq'));
-            if (q.tone[r * SPB + col]) notes.push(mk(id, 'tone', r, s, 'seq'));
-          }
-        }
+        for (const id of st.order) { const sp = st.players[id].spuren; for (const k of KINDS) spurNotes(id, sp[k], s, notes); }
+        if (st.song) for (const sp of st.song.spuren) spurNotes(SONG, sp, s, notes);
         if (backing === 'click' && col % 4 === 0) notes.push(mk(0, 'click', 0, s, 'backing', { v: col ? 'click' : 'clickhi' }));
         else if (backing === 'beat') for (const v in style.beat) if (style.beat[v][col]) notes.push(mk(0, 'backing', 0, s, 'backing', { v }));
       }
@@ -145,21 +243,24 @@
     }
 
     function barInfo(t) {
-      const s = stepOf(t), ci = chordAt(s);
-      return { bar: ci, chord: style.chords[ci].name, next: style.chords[(ci + 1) % BARS].name, hi: chordKeys(style, ci),
+      const s = stepOf(t), ci = chordAt(s), n = style.chords.length;
+      return { bar: ci, abs: Math.floor(s / SPB), chord: style.chords[ci].name, next: style.chords[(ci + 1) % n].name, hi: chordKeys(style, ci),
         bpm: tr.bpm, stepMs: Math.round(stepDur() * 1e4) / 10, pos: Math.round(mod(s, SPB) * 100) / 100 };
     }
+    const spurOf = (id, k) => { const p = st.players[id]; return p && KINDS.includes(k) ? p.spuren[k] : null; };
 
     const band = {
-      state: st, style, tr, stepOf, timeOf, stepDur, chordAt, loopsOf, barInfo,
+      state: st, tr, stepOf, timeOf, stepDur, chordAt, loopsOf, barInfo,
+      get style() { return style; },
 
       join(id) {
         if (st.players[id]) return st.players[id];
         st.order.push(id);
-        return (st.players[id] = { id, inst: null, sound: 'piano', oct: 0, len: 1, held: {}, last: {}, rec: null, notes: 0, flash: null,
-          seq: { beat: zeros(), tone: zeros(), sound: 'pling', preset: { beat: -1, tone: -1 } } });
+        const spuren = {};
+        KINDS.forEach(k => { spuren[k] = newSpur(k); });
+        return (st.players[id] = { id, inst: null, sound: 'piano', oct: 0, len: 1, held: {}, last: {}, rec: null, notes: 0, flash: null, spuren });
       },
-      // a player who leaves takes their loops and patterns along. Returns the held notes to let go
+      // a player who leaves takes their loops and tracks along. Returns the held notes to let go
       leave(id, t) {
         const offs = band.releaseAll(id, t);
         st.order = st.order.filter(x => x !== id); delete st.players[id];
@@ -239,38 +340,86 @@
         return st.loops.length < n;
       },
 
-      // ---- the step grid: one bar of beat and one bar of tones per player ----
-      cell(id, kind, r, s, on) {
-        const p = st.players[id];
+      // ---- the Baukasten: four tracks per player ----
+      // on: 0 switches the note at (r, s) off; 1 (or a length in steps) puts one there
+      cell(id, k, r, s, on) {
+        const sp = spurOf(id, k);
         r = r | 0; s = s | 0;
-        if (!p || (kind !== 'beat' && kind !== 'tone') || !(r >= 0 && r < ROWS && s >= 0 && s < SPB)) return false;
-        if (on && !p.seq[kind][r * SPB + s]) p.notes++;          // building a pattern counts on the end screen too
-        p.seq[kind][r * SPB + s] = on ? 1 : 0;
+        if (!sp || !(r >= 0 && r < sp.rows && s >= 0 && s < SPB * sp.bars)) return false;
+        const len = on === true ? 1 : clamp(on | 0, 0, MAX_LEN);
+        if (len && !sp.cells[r * SPB * sp.bars + s]) st.players[id].notes++;   // building a pattern counts on the end screen too
+        setNote(sp, r, s, len, false);
+        sp.name = null;
         return true;
       },
-      seqClear(id, kind) {
-        const p = st.players[id];
-        if (p && (kind === 'beat' || kind === 'tone')) { p.seq[kind] = zeros(); p.seq.preset[kind] = -1; }
+      spurClear(id, k) { const sp = spurOf(id, k); if (sp) clearSpur(sp); return !!sp; },
+      spurBars(id, k, n) { const sp = spurOf(id, k); if (!sp || ![1, 2, 4, 8].includes(n) || n === sp.bars) return false; resize(sp, n); return true; },
+      spurSound(id, k, s) { const sp = spurOf(id, k); if (!sp || !SPUR_SOUNDS[k].includes(s)) return false; sp.sound = s; return true; },
+      spurHold(id, k, on) { const sp = spurOf(id, k); if (!sp || k === 'beat') return false; sp.hold = !!on; return true; },
+      spurOct(id, k, d) { const sp = spurOf(id, k); if (!sp || k === 'beat') return false; sp.oct = clamp(sp.oct + (d > 0 ? 1 : -1), -2, 2); return true; },
+      // chord tones ⇄ scale: the rows mean something else, so the track starts empty
+      spurMode(id, k, mode) {
+        const sp = spurOf(id, k);
+        if (!sp || k === 'beat' || (mode !== 'role' && mode !== 'scale') || mode === sp.mode) return false;
+        st.players[id].spuren[k] = newSpur(k, { mode, bars: sp.bars, sound: sp.sound, hold: sp.hold, oct: sp.oct });
+        return true;
       },
-      seqPreset(id, kind) {
+      // a ready-made track (from vorlagen.js) replaces this one
+      spurLoad(id, k, tpl) {
         const p = st.players[id];
-        if (!p || (kind !== 'beat' && kind !== 'tone')) return;
-        const list = kind === 'beat' ? BEAT_PRESETS : TONE_PRESETS, i = (p.seq.preset[kind] + 1) % list.length, a = zeros();
-        if (kind === 'beat') BEAT_ROWS.forEach((v, r) => { if (list[i][v]) pat(list[i][v]).forEach((on, s) => { a[r * SPB + s] = on; }); });
-        else list[i].forEach(([s, up]) => { a[(4 - up) * SPB + s] = 1; });
-        p.seq[kind] = a; p.seq.preset[kind] = i; p.notes += a.filter(Boolean).length;
+        if (!p || !isSpur(tpl) || tpl.kind !== k) return false;
+        const sp = copySpur(tpl); sp.mute = false;
+        p.spuren[k] = sp; p.notes += spurCount(sp);
+        return true;
       },
-      seqSound(id, s) { const p = st.players[id]; if (p && TONE_SOUNDS.includes(s)) p.seq.sound = s; },
+
+      // ---- a saved song: its tracks and loops play in a lane of their own ----
+      exportSong() {
+        const parts = [];
+        for (const id of st.order) for (const k of KINDS) { const sp = st.players[id].spuren[k]; if (!spurEmpty(sp)) parts.push({ owner: id, spur: copySpur(sp) }); }
+        if (st.song) st.song.spuren.forEach(sp => { if (!sp.mute && !spurEmpty(sp)) parts.push({ owner: SONG, spur: copySpur(sp), wer: sp.wer }); });
+        const loops = st.loops.map(l => ({ owner: l.owner, inst: l.inst, sound: l.sound, bars: l.len / SPB, wer: l.wer,
+          events: l.events.map(e => ({ pos: e.pos, n: e.n, oct: e.oct, dur: e.dur })) }));
+        return { style: st.styleKey, bpm: tr.bpm, grid: st.grid, backing: st.backing, parts, loops };
+      },
+      // song: { name, style, bpm, spuren: [track + wer], loops: [{ inst, sound, bars, events, wer }] }
+      songLoad(song, t) {
+        if (!song) return false;
+        if (song.style && STYLES[song.style]) band.setStyle(song.style, t);
+        if (song.bpm) band.setBpm(song.bpm, t);
+        st.loops = st.loops.filter(l => l.owner !== SONG);
+        const spuren = (song.spuren || []).filter(isSpur).slice(0, 32).map(sp => Object.assign(copySpur(sp), { mute: false, wer: sp.wer || null }));
+        st.song = { name: String(song.name || 'Song').slice(0, 60), spuren };
+        const next = Math.ceil(stepOf(t) / SPB - 1e-9) * SPB;
+        (song.loops || []).slice(0, 24).forEach(l => {
+          if (!INSTS[l.inst] || l.inst === 'seq' || ![1, 2, 4].includes(l.bars) || !Array.isArray(l.events)) return;
+          const len = l.bars * SPB, I = INSTS[l.inst];
+          const events = l.events.filter(e => e && e.pos >= 0 && e.pos < len && (e.n | 0) >= 0 && (e.n | 0) < I.n).slice(0, 256)
+            .map(e => ({ pos: +e.pos, n: e.n | 0, oct: clamp(e.oct | 0, -1, 1), dur: clamp(+e.dur || 0, 0, SPB * 4) }));
+          if (events.length) st.loops.push({ id: nextId++, owner: SONG, inst: l.inst, sound: KEY_SOUNDS.includes(l.sound) ? l.sound : 'piano', start: next - len, len, events, wer: l.wer || null });
+        });
+        return true;
+      },
+      songMute(i, on) { const sp = st.song && st.song.spuren[i]; if (!sp) return false; sp.mute = !!on; return true; },
+      songOff() { st.song = null; st.loops = st.loops.filter(l => l.owner !== SONG); },
 
       // ---- host ----
-      tempo(delta, t) {
+      tempo(delta, t) { return band.setBpm(tr.bpm + (delta | 0), t); },
+      setBpm(bpm, t) {
         const s = stepOf(t);
-        tr.bpm = clamp(tr.bpm + (delta | 0), BPM_MIN, BPM_MAX); tr.s0 = s; tr.t0 = t;
+        tr.bpm = clamp(Math.round(+bpm) || tr.bpm, BPM_MIN, BPM_MAX); tr.s0 = s; tr.t0 = t;
         return tr.bpm;
       },
+      // another style mid-song: its chords, kit and tempo from now on, the steps run on
+      setStyle(key, t) {
+        if (!STYLES[key] || st.over) return false;
+        style = STYLES[key]; st.style = style; st.styleKey = key;
+        band.setBpm(style.bpm, t);
+        return true;
+      },
       clear() {
-        st.loops = [];
-        for (const id of st.order) { const p = st.players[id]; p.rec = null; band.seqClear(id, 'beat'); band.seqClear(id, 'tone'); }
+        st.loops = []; st.song = null;
+        for (const id of st.order) { const p = st.players[id]; p.rec = null; KINDS.forEach(k => clearSpur(p.spuren[k])); }
       },
       finale(t) {
         if (st.over || st.finalAt !== null) return;
@@ -279,7 +428,7 @@
       },
 
       // Call every frame. `ahead`: seconds to look ahead, so that the synth gets its notes before they are due.
-      // Returns the notes of loops, patterns and backing, the bar lines crossed and whose phone needs news.
+      // Returns the notes of loops, tracks and backing, the bar lines crossed and whose phone needs news.
       advance(t, ahead) {
         const out = { notes: [], bars: [], changed: [], finale: false };
         if (st.over) return out;
@@ -321,19 +470,21 @@
       you(id, t) {
         const p = st.players[id];
         if (!p) return null;
-        const d = stepDur() * 1000, r = p.rec, flash = p.flash;
+        const d = stepDur() * 1000, r = p.rec, flash = p.flash, spuren = {};
         p.flash = null;
+        KINDS.forEach(k => { spuren[k] = encSpur(style, p.spuren[k]); });
         return { inst: p.inst, sound: p.sound, oct: p.oct, len: p.len, notes: p.notes, flash,
           full: loopsOf(id).length >= MAX_LOOPS,
           loops: loopsOf(id).map(l => ({ id: l.id, inst: l.inst, bars: l.len / SPB })),
           rec: r ? { on: r.on, inMs: Math.max(0, Math.round((r.start - stepOf(t)) * d)), lenMs: Math.round(r.len * d) } : null,
-          seq: { beat: cells(p.seq.beat), tone: cells(p.seq.tone), sound: p.seq.sound } };
+          spuren };
       }
     };
     return band;
   }
 
-  const api = { SPB, BARS, COMP, MAX_LOOPS, ROWS, BPM_MIN, BPM_MAX, STYLES, INSTS, DRUMS, PERC, BEAT_ROWS, KEY_SOUNDS, TONE_SOUNDS,
-    BEAT_PRESETS, TONE_PRESETS, keyMidi, bassMidi, chordKeys, create };
+  const api = { SPB, BARS, COMP, MAX_LOOPS, BPM_MIN, BPM_MAX, MAX_BARS, MAX_LEN, MAX_CHORDS, SONG, STYLES, BUILTIN, INSTS, DRUMS, PERC,
+    KEY_SOUNDS, KINDS, BEAT_ROWS, ROLE_ROWS, SPUR_MODE, SPUR_SOUNDS, REG, MINOR, MAJOR, MINOR7, MAJOR7, NOTE_NAMES, noteName,
+    keyMidi, bassMidi, chordKeys, spurMidi, spurLabels, newSpur, setNote, isSpur, spurEmpty, spurCount, addStyle, create };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.BandMusic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

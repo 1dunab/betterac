@@ -1,0 +1,39 @@
+{
+  "bandsalat": 1,
+  "name": "🌀 Trance-Baukasten",
+  "stil": "trance",
+  "vorlagen": [
+    {"name":"Trance-Beat","spur":"beat","zeilen":{"kick":"x...x...x...x...","clap":"....x.......x...","openhat":"..x...x...x...x.","hat":".x.x.x.x.x.x.x.x"}},
+    {"name":"Trance-Beat mit Crash","spur":"beat","takte":4,"zeilen":{"crash":"x...............|................|................|................","kick":"x...x...x...x...","clap":"....x.......x...","openhat":"..x...x...x...x.","hat":".x.x.x.x.x.x.x.x"}},
+    {"name":"Nur Kick","spur":"beat","zeilen":{"kick":"x...x...x...x..."}},
+    {"name":"Kick + Offbeat","spur":"beat","zeilen":{"kick":"x...x...x...x...","openhat":"..x...x...x...x."}},
+    {"name":"Breakdown (ohne Kick)","spur":"beat","zeilen":{"clap":"....x.......x...","hat":"x.x.x.x.x.x.x.x."}},
+    {"name":"Snare-Wirbel (4 Takte)","spur":"beat","takte":4,"zeilen":{"snare":"x...x...x...x...|x.x.x.x.x.x.x.x.|xxxxxxxxxxxxxxxx|XxxxXxxxXxXxXXXX","kick":"x...x...x...x...|x...x...x...x...|x...x...x...x...|x...x..........."}},
+    {"name":"Techno-Beat","spur":"beat","zeilen":{"kick":"x...x...x...x...","clap":"....x.......x...","hat":"xxXxxxXxxxXxxxXx","openhat":"..............x."}},
+    {"name":"Rumpel-Beat","spur":"beat","zeilen":{"kick":"x...x...x...x.x.","snare":".......x.......x","hat":"..x...x...x...x.","clap":"....x.......x..."}},
+    {"name":"Offbeat-Bass","spur":"bass","klang":"rollbass","zeilen":{"grund":"..x=..x=..x=..x="}},
+    {"name":"Rolling Bass","spur":"bass","klang":"rollbass","zeilen":{"grund":".xxx.xxx.xxx.xxx"}},
+    {"name":"Oktav-Offbeat","spur":"bass","klang":"rollbass","zeilen":{"grund":"..x=......x=....","okt":"......x=......x="}},
+    {"name":"Sub lang","spur":"bass","klang":"sub","lautstaerke":0.85,"zeilen":{"grund":"x==============="}},
+    {"name":"Acid-Linie","spur":"bass","klang":"acid","zeilen":{"grund":"x.x..x..x..x....","okt":"...x......x.....","quinte":".......x.....x..","wuerze":"..............x."}},
+    {"name":"Pad lang","spur":"akkorde","klang":"pad","lautstaerke":0.75,"zeilen":{"grund":"x===============","terz":"x===============","quinte":"x==============="}},
+    {"name":"Supersaw-Stabs","spur":"akkorde","klang":"supersaw","zeilen":{"grund":"..x=..x=..x=..x=","terz":"..x=..x=..x=..x=","quinte":"..x=..x=..x=..x=","okt":"..x=..x=..x=..x="}},
+    {"name":"Trance-Gate","spur":"akkorde","klang":"supersaw","lautstaerke":0.7,"zeilen":{"grund":"x.xx.xx.x.xx.xx.","terz":"x.xx.xx.x.xx.xx.","quinte":"x.xx.xx.x.xx.xx."}},
+    {"name":"Pluck-Arp hoch","spur":"akkorde","klang":"pluck","zeilen":{"grund":"x...x...x...x...","terz":".x...x...x...x..","quinte":"..x...x...x...x.","okt":"...x...x...x...x"}},
+    {"name":"Pluck-Arp rauf und runter","spur":"akkorde","klang":"pluck","zeilen":{"grund":"x.....x.....x...","terz":".x...x.x...x.x..","quinte":"..x.x...x.x...x.","okt":"...x.....x.....x"}},
+    {"name":"Piano-Akkorde","spur":"akkorde","klang":"piano","zeilen":{"grund":"x=======x=======","terz":"x=======x=======","quinte":"x=======x======="}},
+    {"name":"Techno-Stab","spur":"akkorde","klang":"supersaw","lautstaerke":0.8,"zeilen":{"grund":"...x.....x....x.","quinte":"...x.....x....x.","okt":"...x.....x....x."}},
+    {"name":"Hymne (4 Takte)","spur":"melodie","klang":"lead","takte":4,"zeilen":{"1":"......x=........|......x=........|................|................","3":"...x==..x=......|...x==..x=......|......x=........|................","5":"x==.......x=....|................|...x==..x=......|................","6":"................|x==.......x=....|................|................","7":"................|................|x==.......x=....|......x=........","8":"............x===|............x===|................|................","9":"................|................|................|...x==..x=..x===","10":"................|................|............x===|................","11":"................|................|................|x==.......x=...."}},
+    {"name":"Glocken-Arp (4 Takte)","spur":"melodie","klang":"glocken","takte":4,"zeilen":{"7":"................|................|....x.......x...|....x.......x...","8":"....x.......x...|....x.......x...|................|................","9":"................|................|................|..x...x...x...x.","10":"..x...x...x...x.|..x...x...x...x.|..x...x...x...x.|................","11":"................|................|................|x.......x.......","12":"x.......x.......|................|x.......x.......|................","13":"................|x.......x.......|................|................"}},
+    {"name":"Lange Töne (4 Takte)","spur":"melodie","klang":"lead","takte":4,"lautstaerke":0.8,"zeilen":{"4":"................|................|................|x===============","5":"x===============|................|x===============|................","6":"................|x===============|................|................"}},
+    {"name":"Ruf und Antwort (4 Takte)","spur":"melodie","klang":"pluck","takte":4,"zeilen":{"1":"................|......x=====....|................|................","2":"................|................|................|......x=====....","3":"................|....x=..........|................|................","4":"................|................|................|....x=..........","5":"..........x===..|...x............|..........x===..|................","6":"................|x=..............|................|................","7":"................|................|x=.x..x=........|...x............","8":"x=.x..x=........|................|................|................","9":"................|................|................|x=..............","10":"....x=..........|................|....x=..........|................"}},
+    {"name":"Akkord-Pluck","spur":"melodie","modus":"akkord","klang":"pluck","zeilen":{"okt":"x..x..x.........","quinte":".........x..x...","terz":"..............x."}}
+  ],
+  "sets": [
+    {"name":"Intro","beat":"Kick + Offbeat","bass":"Offbeat-Bass"},
+    {"name":"Breakdown","beat":"Breakdown (ohne Kick)","bass":"Sub lang","akkorde":"Pad lang","melodie":"Lange Töne (4 Takte)"},
+    {"name":"Aufbau","beat":"Snare-Wirbel (4 Takte)","bass":"Offbeat-Bass","akkorde":"Pluck-Arp hoch","melodie":"Glocken-Arp (4 Takte)"},
+    {"name":"Drop","beat":"Trance-Beat mit Crash","bass":"Rolling Bass","akkorde":"Supersaw-Stabs","melodie":"Hymne (4 Takte)"},
+    {"name":"Techno","beat":"Techno-Beat","bass":"Acid-Linie","akkorde":"Techno-Stab"}
+  ]
+}
