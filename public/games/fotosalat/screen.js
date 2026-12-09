@@ -1,11 +1,11 @@
 // ============ Screen-Modul: FOTOSALAT ============
-// Mini-Spiele mit der Handy-Kamera: Nachmachen, Zoom-Rätsel, Schnitzeljagd, Mini-Lächeln. Die Regeln (wer bekommt welches Bild,
+// Mini-Spiele mit der Handy-Kamera: Nachmachen, Zoom-Rätsel, Schnitzeljagd, Mini-Lächeln, Kleinster Mund. Die Regeln (wer bekommt welches Bild,
 // wann geht es weiter, Herzen und Punkte) stehen in rules.js und laufen in Node. Diese Datei hält die Fotos,
 // spricht mit den Handys und malt die Bühne. Fotos liegen nur hier im Speicher und sind nach dem Spiel weg.
 registerGame({ key: 'fotosalat', screen: function () {
   const W = 960, H = 600;
   const MAX_URL = 600000;             // a photo message longer than this is refused (a phone sends about 30 to 130 KB)
-  const GAMES = { nachmachen: '🖼️ Nachmachen', zoom: '🔍 Zoom-Rätsel', jagd: '🏃 Schnitzeljagd', laecheln: '🙂 Mini-Lächeln', mix: '🎁 Bunte Tüte' };
+  const GAMES = { nachmachen: '🖼️ Nachmachen', zoom: '🔍 Zoom-Rätsel', jagd: '🏃 Schnitzeljagd', laecheln: '🙂 Mini-Lächeln', mund: '👄 Kleinster Mund', mix: '🎁 Bunte Tüte' };
   const FLICKER_MS = 700;             // Mini-Lächeln: the TV switches between straight face and smile this often
   const FONT = (px, w) => (w || 'bold') + ' ' + px + 'px system-ui,sans-serif';
   const ms = () => performance.now();
@@ -59,6 +59,7 @@ registerGame({ key: 'fotosalat', screen: function () {
     seenKey = key;
     if (ph.kind === 'show') sfx(ph.step ? 'coin' : 'whoosh');
     else if (ph.kind === 'riddle') sfx(ph.solved ? (ph.solved.by ? 'coin' : 'sad') : 'whoosh');
+    else if (ph.kind === 'mvote') sfx(ph.step === 0 ? 'whoosh' : ph.best.length ? 'fanfare' : 'sad');
     else if (ph.kind === 'judge') sfx(ph.step === 0 ? 'whoosh' : ph.step === 1 ? (ph.items[ph.i].ok ? 'coin' : 'sad') : (ph.best.length ? 'fanfare' : 'sad'));
     else if (ph.kind === 'over') { sfx('fanfare'); if (!reported) { reported = true; const w = game.winners(); if (w.length) reportWinners(w); } }
     else sfx('go');
@@ -94,7 +95,8 @@ registerGame({ key: 'fotosalat', screen: function () {
       task: ['🏃 Los, fotografiert:', ''],
       zshoot: ['🔍 Fotografiert etwas hier im Raum!', 'Die anderen müssen es gleich erraten. Tippt danach auf die Stelle, an der das Zoomen anfängt.'],
       poker: ['😐 Pokerface!', 'Ein Selfie mit ganz neutralem Gesicht, gerade von vorn. Merkt euch, wie ihr das Handy haltet.'],
-      smile: ['🙂 Jetzt das kleinste Lächeln!', 'Gleiches Selfie, aber mit einem Lächeln, das man gerade noch sieht. Wer zu wenig lächelt, wird nicht erkannt.']
+      smile: ['🙂 Jetzt das kleinste Lächeln!', 'Gleiches Selfie, aber mit einem Lächeln, das man gerade noch sieht. Wer zu wenig lächelt, wird nicht erkannt.'],
+      mouth: ['👄 Der kleinste Mund!', 'Ein Selfie mit dem ganzen Gesicht im Bild, und den Mund so klein machen, wie es nur geht.']
     }[ph.kind];
     c.textAlign = 'center'; c.textBaseline = 'middle';
     text(c, T[0], W / 2, 150, 44, '#fff', 'bold', W - 80);
@@ -186,32 +188,62 @@ registerGame({ key: 'fotosalat', screen: function () {
     if (ph.step === 0) {
       const vs = game.state.players.filter(p => p !== it.id), n = vs.filter(p => it.votes[p] !== undefined).length;
       text(c, 'Seht ihr ein Lächeln? Stimmt am Handy ab · ' + n + ' / ' + vs.length, W / 2, y + 430, 20, 'rgba(255,255,255,.75)', 'normal', W - 60);
-      const left = clamp((ph.until - now) / R.VOTE_MS, 0, 1);
-      rr(c, 260, y + 406, 440, 8, 4); c.fillStyle = 'rgba(255,255,255,.12)'; c.fill();
-      rr(c, 260, y + 406, Math.max(8, 440 * left), 8, 4); c.fillStyle = left < 0.25 ? '#ff6b5e' : '#ffd60a'; c.fill();
+      timeBar(c, 260, y + 406, 440, (ph.until - now) / R.VOTE_MS);
     } else text(c, '🙂 ' + it.yes + '      😐 ' + it.no, W / 2, y + 432, 34);
     text(c, ph.i + 1 + ' / ' + ph.items.length, W - 60, 62, 18, 'rgba(255,255,255,.6)', 'normal');
   }
-  // the round's result: the smallest smile that was still recognised, then everybody's tally
+  // ---- a round's result (Mini-Lächeln, Kleinster Mund): the winners' photos big, under them everybody's tally ----
+  function timeBar(c, x, y, w, frac) {
+    frac = clamp(frac, 0, 1);
+    rr(c, x, y, w, 8, 4); c.fillStyle = 'rgba(255,255,255,.12)'; c.fill();
+    rr(c, x, y, Math.max(8, w * frac), 8, 4); c.fillStyle = frac < 0.25 ? '#ff6b5e' : '#ffd60a'; c.fill();
+  }
+  function winnerRow(c, list, one, cap) {
+    const k = list.length, s = Math.min(300, (W - 60) / k - 20), x0 = (W - k * (s + 20) + 20) / 2;
+    list.forEach((it, i) => { const x = x0 + i * (s + 20); one(it, x, 112, s); text(c, cap(it), x + s / 2, 112 + s + 24, 22, col(it.id), 'bold', s + 10); });
+  }
+  function tallyRow(c, list, hi, line) {
+    const n = list.length, tw = Math.min(150, (W - 40) / Math.max(1, n) - 10), x0 = (W - n * (tw + 10) + 10) / 2;
+    list.forEach((it, i) => {
+      const x = x0 + i * (tw + 10), on = hi(it);
+      rr(c, x, 470, tw, 74, 14); c.fillStyle = on ? col(it.id) : 'rgba(255,255,255,.08)'; c.fill();
+      text(c, nm(it.id), x + tw / 2, 492, 18, on ? '#10141a' : '#fff', 'bold', tw - 12);
+      text(c, line(it), x + tw / 2, 522, 18, on ? '#10141a' : 'rgba(255,255,255,.7)', 'bold', tw - 12);
+    });
+  }
+  // Mini-Lächeln: the smallest smile that was still recognised
   function drawPodium(c, ph, now) {
     const best = ph.items.filter(it => ph.best.includes(it.id)).slice(0, 4);
     text(c, best.length ? '🏆 Das kleinste Lächeln der Runde' : '😐 Kein Lächeln erkannt: alle zu klein!', W / 2, 78, 36, '#ffd60a', 'bold', W - 520);
-    if (best.length) {
-      const k = best.length, s = Math.min(300, (W - 60) / k - 20), x0 = (W - k * (s + 20) + 20) / 2;
-      best.forEach((it, i) => {
-        const x = x0 + i * (s + 20);
-        flicker(c, it, now, x, 112, s, s, true);
-        text(c, nm(it.id) + ' · ' + it.yes + ' von ' + (it.yes + it.no) + ' sahen es', x + s / 2, 112 + s + 24, 22, col(it.id), 'bold', s + 10);
-      });
-    } else text(c, '😐', W / 2, 270, 150);
+    if (best.length) winnerRow(c, best, (it, x, y, s) => flicker(c, it, now, x, y, s, s, true), it => nm(it.id) + ' · ' + it.yes + ' von ' + (it.yes + it.no) + ' sahen es');
+    else text(c, '😐', W / 2, 270, 150);
     const all = ph.items.slice().sort((a, b) => (b.ok - a.ok) || (a.yes / (a.yes + a.no || 1)) - (b.yes / (b.yes + b.no || 1)));
-    const n = all.length, tw = Math.min(150, (W - 40) / Math.max(1, n) - 10), x0 = (W - n * (tw + 10) + 10) / 2;
-    all.forEach((it, i) => {
-      const x = x0 + i * (tw + 10);
-      rr(c, x, 470, tw, 74, 14); c.fillStyle = it.ok ? col(it.id) : 'rgba(255,255,255,.08)'; c.fill();
-      text(c, nm(it.id), x + tw / 2, 492, 18, it.ok ? '#10141a' : '#fff', 'bold', tw - 12);
-      text(c, (it.ok ? '🙂 ' : '😐 ') + it.yes + ' / ' + (it.yes + it.no), x + tw / 2, 522, 18, it.ok ? '#10141a' : 'rgba(255,255,255,.7)', 'bold', tw - 12);
+    tallyRow(c, all, it => it.ok, it => (it.ok ? '🙂 ' : '😐 ') + it.yes + ' / ' + (it.yes + it.no));
+  }
+
+  // Kleinster Mund: all selfies side by side, everybody picks one; then the smallest mouth
+  function drawMouth(c, ph, now) {
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    const votes = (n) => n + (n === 1 ? ' Stimme' : ' Stimmen');
+    if (ph.step === 1) {
+      const best = ph.items.filter(it => ph.best.includes(it.id)).slice(0, 4);
+      text(c, best.length ? '👄 Der kleinste Mund der Runde' : '🤷 Keiner hat abgestimmt', W / 2, 78, 36, '#ffd60a', 'bold', W - 520);
+      if (best.length) winnerRow(c, best, (it, x, y, s) => frame(c, pic(it.ref), x, y, s, s), it => nm(it.id) + ' · ' + votes(it.votes));
+      else text(c, '🤷', W / 2, 270, 150);
+      tallyRow(c, ph.items.slice().sort((a, b) => b.votes - a.votes), it => ph.best.includes(it.id), it => '👄 ' + it.votes);
+      return;
+    }
+    text(c, '👄 Wer hat den kleinsten Mund?', W / 2, 78, 34, '#fff', 'bold', W - 520);
+    const n = ph.items.length, cols = n <= 4 ? n : Math.ceil(n / 2), rows = n <= 4 ? 1 : 2;
+    const cw = (W - 40 - (cols - 1) * 12) / cols, ch = (396 - (rows - 1) * 12) / rows;
+    ph.items.forEach((it, i) => {
+      const x = 20 + (i % cols) * (cw + 12), y = 108 + Math.floor(i / cols) * (ch + 12);
+      frame(c, pic(it.ref), x, y, cw, ch - 30);
+      text(c, nm(it.id), x + cw / 2, y + ch - 13, 18, col(it.id), 'bold', cw);
     });
+    const vs = game.state.players.filter(p => ph.items.some(it => it.id !== p)), k = vs.filter(p => ph.votes[p] !== undefined).length;
+    timeBar(c, 260, 516, 440, (ph.until - now) / R.MOUTH_VOTE_MS);
+    text(c, 'Tippt am Handy an, wer · ' + k + ' / ' + vs.length + ' abgestimmt', W / 2, 545, 20, 'rgba(255,255,255,.75)', 'normal', W - 60);
   }
 
   function drawOver(c) {
@@ -242,11 +274,12 @@ registerGame({ key: 'fotosalat', screen: function () {
     else if (ph.kind === 'gallery') drawGallery(c, ph);
     else if (ph.kind === 'riddle') drawRiddle(c, ph, now);
     else if (ph.kind === 'judge') drawJudge(c, ph, now);
+    else if (ph.kind === 'mvote') drawMouth(c, ph, now);
     else if (ph.kind === 'over') drawOver(c);
     else drawShoot(c, ph, now);
     if (ph.kind !== 'over') {
       c.textAlign = 'right'; c.textBaseline = 'middle';
-      text(c, ['show', 'gallery', 'riddle', 'judge'].includes(ph.kind) ? 'Host tippt am Handy weiter ⏭' : 'Host kann am Handy weitermachen ⏭ oder abbrechen ✕', W - 14, H - 14, 13, 'rgba(255,255,255,.55)', 'normal');
+      text(c, ['show', 'gallery', 'riddle', 'judge', 'mvote'].includes(ph.kind) ? 'Host tippt am Handy weiter ⏭' : 'Host kann am Handy weitermachen ⏭ oder abbrechen ✕', W - 14, H - 14, 13, 'rgba(255,255,255,.55)', 'normal');
     }
   }
 
@@ -258,6 +291,7 @@ registerGame({ key: 'fotosalat', screen: function () {
     st.riddles.forEach(it => blocks.push({ imgs: [pic(it.ref)], cap: 'Zoom-Rätsel · ' + nm(it.id) }));
     st.smiles.forEach(it => blocks.push({ imgs: it.poker !== undefined ? [pic(it.poker), pic(it.smile)] : [pic(it.smile)],
       cap: 'Mini-Lächeln · ' + nm(it.id) + (it.yes + it.no ? ' · 🙂 ' + it.yes + ' von ' + (it.yes + it.no) : '') }));
+    st.mouths.forEach(it => blocks.push({ imgs: [pic(it.ref)], cap: 'Kleinster Mund · ' + nm(it.id) + (it.votes ? ' · 👄 ' + it.votes : '') }));
     return blocks;
   }
   const loaded = () => album().filter(b => b.imgs.every(ready));
@@ -308,7 +342,7 @@ registerGame({ key: 'fotosalat', screen: function () {
       }
       else if (d.t === 'fsFocus') game.focus(id, +d.x, +d.y);
       else if (d.t === 'fsHeart') { if (game.heart(id)) { sfx('tick'); floaters.push({ at: now, x: 560 + Math.random() * 290 }); } }
-      else if (d.t === 'fsVote') { if (game.vote(id, d.id | 0)) sfx('tick'); }
+      else if (d.t === 'fsVote') { if (game.vote(id, d.id | 0, now)) sfx('tick'); }
       else if (d.t === 'fsGuess') game.guess(id, d.id | 0, now);
       else if (d.t === 'fsSmile') { if (game.smileVote(id, !!d.yes, now)) sfx('tick'); }
       else if (d.t === 'fsNext' && host) game.skip(now);
@@ -321,7 +355,7 @@ registerGame({ key: 'fotosalat', screen: function () {
       if (game.state.rev !== sentRev) { sentRev = game.state.rev; notice(); sendAll(); }
       draw(now);
     },
-    canSave() { return started && album().length > 0 && ['show', 'gallery', 'riddle', 'judge', 'over'].includes(game.state.phase.kind); },
+    canSave() { return started && album().length > 0 && ['show', 'gallery', 'riddle', 'judge', 'mvote', 'over'].includes(game.state.phase.kind); },
     save() { if (!loaded().length) return; const a = document.createElement('a'); a.href = buildCanvas().toDataURL('image/jpeg', 0.9); a.download = 'fotosalat.jpg'; a.click(); },
     _debug() { return { game, state: game && game.state, pics, album, buildCanvas }; }
   };

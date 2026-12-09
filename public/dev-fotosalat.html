@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Fotosalat Dev</title>
 <!-- Fotosalat without lobby or phones: bots send painted placeholder photos, give hearts, vote and solve riddles.
-     ?spiel=nachmachen|zoom|jagd|laecheln|mix  ?vorlagen=mix|gemaelde|posen  ?runden=1..6  ?zeit=<s>  ?wertung=an|aus  ?n=2..8
+     ?spiel=nachmachen|zoom|jagd|laecheln|mund|mix  ?vorlagen=mix|gemaelde|posen  ?runden=1..6  ?zeit=<s>  ?wertung=an|aus  ?n=2..8
      ?phone=1  adds the real phone UI as player 1 (at a desk the photo button opens a file picker: pick any picture)
      ?only=1   the phone alone (for screenshots)   ?host=0  the phone is not the host   ?auto=1  a bot taps "weiter" for the host
      ?album=1  shows the picture the 💾 button would save
@@ -122,13 +122,13 @@
       grad.addColorStop(0, players[id].color); grad.addColorStop(1, '#222');
       g.fillStyle = grad; g.fillRect(0, 0, c.width, c.height);
       g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = '220px sans-serif'; g.fillText(ph.kind === 'pose' ? '🕺' : ph.kind === 'copy' ? '🤳' : ph.kind === 'poker' ? '😐' : ph.kind === 'smile' ? '🙂' : THINGS[(id * 3 + ph.round * 5) % THINGS.length], c.width / 2, c.height / 2);
+      g.font = '220px sans-serif'; g.fillText(ph.kind === 'pose' ? '🕺' : ph.kind === 'copy' ? '🤳' : ph.kind === 'poker' ? '😐' : ph.kind === 'smile' ? '🙂' : ph.kind === 'mouth' ? '😗' : THINGS[(id * 3 + ph.round * 5) % THINGS.length], c.width / 2, c.height / 2);
       g.font = 'bold 40px sans-serif'; g.fillStyle = '#fff'; g.fillText(nameOf(id) + ' · ' + ph.kind, c.width / 2, c.height - 44);
       return c.toDataURL('image/jpeg', 0.7);
     }
 
     // ---- bots ----
-    const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile'];
+    const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile', 'mouth'];
     const botIds = Object.keys(players).map(Number).filter(id => id !== HUMAN);
     const hostBot = hostId() !== HUMAN || q.get('auto') ? hostId() : null;
     let lastKey = '', keyAt = 0, done = {};
@@ -143,10 +143,11 @@
           if (ph.kind === 'zshoot') say(id, { t: 'fsFocus', x: 0.5, y: 0.5 });
         } else if (ph.kind === 'show' && ph.step === 1 && age > 600 + k * 300) { done[id] = 1; if ((id + ph.i) % 3) say(id, { t: 'fsHeart' }); }
         else if (ph.kind === 'gallery' && age > 800 + k * 400) { done[id] = 1; const o = ph.items.filter(it => it.id !== id); if (o.length) say(id, { t: 'fsVote', id: o[(id + k) % o.length].id }); }
+        else if (ph.kind === 'mvote' && ph.step === 0 && age > 1200 + k * 600) { done[id] = 1; const o = ph.items.filter(it => it.id !== id); if (o.length) say(id, { t: 'fsVote', id: o[(id * 7 + ph.round) % o.length].id }); }
         else if (ph.kind === 'judge' && ph.step === 0 && ph.items[ph.i].id !== id && age > 900 + k * 500) { done[id] = 1; say(id, { t: 'fsSmile', yes: (id + ph.i) % 3 !== 0 }); }
         else if (ph.kind === 'riddle' && !ph.solved && ph.items[ph.i].id === id && age > 9000) { done[id] = 1; const o = s.players.filter(p => p !== id); say(id, { t: 'fsGuess', id: o[ph.i % o.length] }); }
       });
-      if (hostBot && !done.host && ((ph.kind === 'show' && ph.step === 1 && age > 2600) || (ph.kind === 'gallery' && age > 5000) || (ph.kind === 'judge' && ph.step === 2 && age > 6000))) { done.host = 1; game.onMessage(hostBot, { t: 'fsNext' }); }
+      if (hostBot && !done.host && ((ph.kind === 'show' && ph.step === 1 && age > 2600) || (ph.kind === 'gallery' && age > 5000) || ((ph.kind === 'judge' && ph.step === 2) || (ph.kind === 'mvote' && ph.step === 1)) && age > 6000)) { done.host = 1; game.onMessage(hostBot, { t: 'fsNext' }); }
     }
     function frame() { bots(performance.now()); game.render(); }
     if (simMs > 0) for (let t = 0; t < simMs; t += 16.7) { fake += 16.7; frame(); }

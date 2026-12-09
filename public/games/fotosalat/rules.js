@@ -14,6 +14,8 @@
 //   smile   and then one with the smallest smile they can manage
 //   judge   one player after the other: the TV flickers between both selfies, the others vote "smiling or not";
 //           the smile that was still recognised by the fewest wins the round
+//   mouth   everybody takes a selfie with the smallest mouth they can make     (Kleinster Mund)
+//   mvote   all of them side by side; everybody picks the smallest, then the result
 //   over
 (function (root) {
   // ---- tunables (honest guesses until real people have played) ----
@@ -27,7 +29,8 @@
   const VERDICT_MS = 4500;        // the verdict stays, then the next smile
   const PODIUM_MS = 15000;        // the round's smallest smile stays until the host taps, at most this long
   const WIN_POINTS = 3, SEEN_POINTS = 1;   // with scoring: the smallest smile, any other smile that was recognised
-  const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile'];
+  const MOUTH_VOTE_MS = 30000;    // Kleinster Mund: at most this long to pick; everybody has picked: GRACE_MS more
+  const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile', 'mouth'];
 
   function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -38,8 +41,9 @@
     if (cfg.spiel === 'jagd') for (let r = 1; r <= R; r++) p.push({ kind: 'task', round: r }, { kind: 'gallery', round: r });
     else if (cfg.spiel === 'zoom') for (let r = 1; r <= R; r++) p.push({ kind: 'zshoot', round: r }, { kind: 'riddle', round: r });
     else if (cfg.spiel === 'laecheln') for (let r = 1; r <= R; r++) p.push({ kind: 'poker', round: r }, { kind: 'smile', round: r }, { kind: 'judge', round: r });
+    else if (cfg.spiel === 'mund') for (let r = 1; r <= R; r++) p.push({ kind: 'mouth', round: r }, { kind: 'mvote', round: r });
     else if (cfg.spiel === 'mix') p.push({ kind: 'copy', src: 'art', round: 1 }, { kind: 'show', round: 1 }, { kind: 'task', round: 2 }, { kind: 'gallery', round: 2 }, { kind: 'zshoot', round: 3 }, { kind: 'riddle', round: 3 },
-      { kind: 'poker', round: 4 }, { kind: 'smile', round: 4 }, { kind: 'judge', round: 4 });
+      { kind: 'poker', round: 4 }, { kind: 'smile', round: 4 }, { kind: 'judge', round: 4 }, { kind: 'mouth', round: 5 }, { kind: 'mvote', round: 5 });
     else {
       for (let r = 1; r <= R; r++) {
         const src = cfg.vorlagen === 'gemaelde' ? 'art' : cfg.vorlagen === 'posen' ? 'pose' : (r % 2 ? 'art' : 'pose');
@@ -55,7 +59,7 @@
   function create(o) {
     const c = o.cfg || {};
     const cfg = {
-      spiel: ['nachmachen', 'zoom', 'jagd', 'laecheln', 'mix'].includes(c.spiel) ? c.spiel : 'nachmachen',
+      spiel: ['nachmachen', 'zoom', 'jagd', 'laecheln', 'mund', 'mix'].includes(c.spiel) ? c.spiel : 'nachmachen',
       vorlagen: ['mix', 'gemaelde', 'posen'].includes(c.vorlagen) ? c.vorlagen : 'mix',
       runden: clamp(c.runden | 0 || 3, 1, 6), zeit: clamp(c.zeit | 0 || 90, 10, 600), wertung: c.wertung === 'an' || c.wertung === true
     };
@@ -63,7 +67,7 @@
     const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     const plan = planFor(cfg);
     const st = { cfg, players: o.ids.slice(), score: {}, plan, at: -1, phase: null, pairs: [], poses: {}, last: null, galleries: [], riddles: [],
-      pokers: {}, smiles: [], rounds: cfg.spiel === 'mix' ? 4 : cfg.runden, over: false, rev: 0 };
+      pokers: {}, smiles: [], mouths: [], rounds: cfg.spiel === 'mix' ? 5 : cfg.runden, over: false, rev: 0 };
     st.players.forEach(id => { st.score[id] = 0; });
     const decks = { art: [], task: [] }, sizes = { art: o.arts || 1, task: o.tasks || 1 };
     function draw(kind) {           // no painting and no task twice, as long as the supply lasts
@@ -92,7 +96,15 @@
       if (item.kind === 'copy') return Object.assign(base, { until, shots: {}, src: item.src, tpl: deal(item.src) });
       if (item.kind === 'task') return Object.assign(base, { until, shots: {}, task: draw('task') });
       if (item.kind === 'zshoot') return Object.assign(base, { until, shots: {}, focus: {} });
-      if (item.kind === 'poker' || item.kind === 'smile') return Object.assign(base, { until, shots: {} });
+      if (item.kind === 'poker' || item.kind === 'smile' || item.kind === 'mouth') return Object.assign(base, { until, shots: {} });
+      if (item.kind === 'mvote') {
+        const items = shuffle(Object.keys(st.last || {}).map(Number)).map(id => ({ id, round: item.round, ref: st.last[id], votes: 0 }));
+        if (!items.length) return null;
+        items.forEach(it => st.mouths.push(it));
+        const m = Object.assign(base, { items, votes: {}, step: 0, stepAt: now, until: now + MOUTH_VOTE_MS, best: [] });
+        hurryMouth(m, now);
+        return m;
+      }
       if (item.kind === 'judge') {
         const items = shuffle(Object.keys(st.last || {}).map(Number)).map(id => ({ id, round: item.round, poker: st.pokers[id], smile: st.last[id], votes: {}, yes: 0, no: 0, ok: false }));
         if (!items.length) return null;
@@ -134,7 +146,7 @@
       else if (ph.kind === 'task') { st.last = ph.shots; st.lastTask = ph.task; }
       else if (ph.kind === 'zshoot') { st.last = {}; for (const id in ph.shots) st.last[id] = Object.assign({ ref: ph.shots[id] }, ph.focus[id] || { x: 0.5, y: 0.5 }); }
       else if (ph.kind === 'poker') st.pokers = ph.shots;
-      else if (ph.kind === 'smile') st.last = ph.shots;
+      else if (ph.kind === 'smile' || ph.kind === 'mouth') st.last = ph.shots;
       else if (ph.kind === 'gallery') { if (cfg.wertung) for (const v in ph.votes) st.score[ph.votes[v]] = (st.score[ph.votes[v]] || 0) + 1; }
       next(now);
     }
@@ -175,6 +187,19 @@
       if (cfg.wertung) seen.forEach(it => { st.score[it.id] = (st.score[it.id] || 0) + (ph.best.includes(it.id) ? WIN_POINTS : SEEN_POINTS); });
       ph.step = 2; ph.stepAt = now; st.rev++;
     }
+    // ---- Kleinster Mund: everybody picks one photo, not their own ----
+    const mouthVoters = (ph) => st.players.filter(p => ph.items.some(it => it.id !== p));
+    function hurryMouth(ph, now) { if (ph.step === 0 && mouthVoters(ph).every(p => ph.votes[p] !== undefined)) ph.until = Math.min(ph.until, now + GRACE_MS); }
+    // most votes wins; with scoring every vote is a point, as in the hunt's gallery
+    function mouthResult(ph, now) {
+      ph.items.forEach(it => { it.votes = 0; });
+      for (const v in ph.votes) { const it = ph.items.find(x => x.id === ph.votes[v]); if (it) it.votes++; }
+      const top = Math.max(0, ...ph.items.map(it => it.votes));
+      ph.best = top > 0 ? ph.items.filter(it => it.votes === top).map(it => it.id) : [];
+      if (cfg.wertung) ph.items.forEach(it => { st.score[it.id] = (st.score[it.id] || 0) + it.votes; });
+      ph.step = 1; ph.stepAt = now; st.rev++;
+    }
+    function mouthOn(now) { if (st.phase.step === 0) mouthResult(st.phase, now); else next(now); }
     function judgeOn(now) {
       const ph = st.phase;
       if (ph.step === 0) verdict(ph, now);
@@ -209,8 +234,14 @@
         p.hearts.push(id); st.score[p.by] = (st.score[p.by] || 0) + 1; st.rev++;
         return true;
       },
-      vote(id, target) {
+      // the hunt's gallery (scoring only) and Kleinster Mund (always: the vote is the game). A vote can be changed
+      vote(id, target, now) {
         const ph = st.phase;
+        if (ph && ph.kind === 'mvote') {
+          if (ph.step !== 0 || id === target || !st.players.includes(id) || !ph.items.some(it => it.id === target)) return false;
+          ph.votes[id] = target; hurryMouth(ph, now); st.rev++;
+          return true;
+        }
         if (!cfg.wertung || !ph || ph.kind !== 'gallery' || id === target || !st.players.includes(id) || !ph.items.some(it => it.id === target)) return false;
         ph.votes[id] = target; st.rev++;
         return true;
@@ -245,6 +276,7 @@
         else if (ph.kind === 'show') showOn(now);
         else if (ph.kind === 'riddle') { if (ph.solved) riddleOn(now); else { ph.solved = { by: 0, at: now }; st.rev++; } }
         else if (ph.kind === 'judge') judgeOn(now);
+        else if (ph.kind === 'mvote') mouthOn(now);
       },
       step(now) {
         const ph = st.phase;
@@ -258,6 +290,7 @@
         else if (ph.kind === 'judge') {
           if (ph.step === 0 ? now >= ph.until : now - ph.stepAt >= (ph.step === 1 ? VERDICT_MS : PODIUM_MS)) judgeOn(now);
         }
+        else if (ph.kind === 'mvote') { if (ph.step === 0 ? now >= ph.until : now - ph.stepAt >= PODIUM_MS) mouthOn(now); }
       },
 
       // who comes later takes part from the running phase on; in a copy phase they get a painting
@@ -273,6 +306,7 @@
         st.players = st.players.filter(x => x !== id);
         if (st.phase && SHOOT.includes(st.phase.kind)) hurry(st.phase, now);
         if (st.phase && st.phase.kind === 'judge') hurryVote(st.phase, now);
+        if (st.phase && st.phase.kind === 'mvote') hurryMouth(st.phase, now);
         st.rev++;
       },
       winners() {
@@ -310,6 +344,13 @@
             const it = ph.items.find(x => x.id === id);
             v.best = ph.best.slice(); v.smallest = ph.best.includes(id); v.result = it ? { yes: it.yes, no: it.no, ok: it.ok } : null;
           }
+        } else if (ph.kind === 'mvote') {
+          const vs = mouthVoters(ph), it = ph.items.find(x => x.id === id);
+          v.step = ph.step;
+          if (ph.step === 0) {
+            v.voted = ph.votes[id] || 0; v.options = ph.items.filter(x => x.id !== id).map(x => x.id);
+            v.count = vs.filter(p => ph.votes[p] !== undefined).length; v.of = vs.length;
+          } else { v.best = ph.best.slice(); v.smallest = ph.best.includes(id); v.got = it ? it.votes : null; }
         } else if (ph.kind === 'over') { v.score = st.score[id] || 0; v.won = game.winners().includes(id); }
         return v;
       }
@@ -318,6 +359,6 @@
   }
 
   const api = { create, planFor, mulberry32, GRACE_MS, SHOW_ORIG_MS, SHOW_MAX_MS, GALLERY_MS, ZOOM_MS, SOLVED_MS, ZOOM_START,
-    VOTE_MS, VOTE_GRACE_MS, VERDICT_MS, PODIUM_MS, WIN_POINTS, SEEN_POINTS };
+    VOTE_MS, VOTE_GRACE_MS, VERDICT_MS, PODIUM_MS, WIN_POINTS, SEEN_POINTS, MOUTH_VOTE_MS };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.FotoRules = api;
 })(typeof window !== 'undefined' ? window : globalThis);

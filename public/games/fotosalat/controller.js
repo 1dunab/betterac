@@ -40,8 +40,8 @@
 </div>`);
   VIEWS.push('fotosalat');
 
-  const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile'];
-  const SELFIE = ['poker', 'smile'];       // Mini-Lächeln: the camera app should open with the front camera
+  const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile', 'mouth'];
+  const SELFIE = ['poker', 'smile', 'mouth'];       // face challenges: the camera app should open with the front camera
   const toScreen = (m) => ac.message(AirConsole.SCREEN, m);
   const vib = (p) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} };
   const show = (id, on, as) => { $(id).style.display = on ? (as || 'block') : 'none'; };
@@ -130,6 +130,17 @@
         opts = [[1, '🙂 Ja, ich seh\'s'], [0, '😐 Nein, Pokerface']].map(([v, t]) => '<button class="btn' + (d.voted === !!v ? ' sel' : '') + '" data-smile="' + v + '">' + t + '</button>').join('');
       }
     }
+    else if (d.phase === 'mouth') { head = '👄 Der kleinste Mund'; sub = mine ? 'Klein genug? Sonst: 📷 Nochmal.' : 'Selfie mit dem ganzen Gesicht im Bild. Mund so klein wie möglich!'; pic = mine; }
+    else if (d.phase === 'mvote') {
+      if (d.step === 1) {
+        head = d.smallest ? '🏆 Dein Mund war der kleinste!' : d.best.length ? '👄 Kleinster Mund: ' + d.bestNames.join(', ') : '🤷 Keiner hat abgestimmt';
+        sub = d.got === null ? '' : 'Du hast ' + d.got + (d.got === 1 ? ' Stimme' : ' Stimmen') + ' bekommen.';
+      } else {
+        head = '👄 Wer hat den kleinsten Mund?';
+        sub = d.options.length ? 'Schau zum Fernseher und tipp an, wer. Du kannst noch umentscheiden.' : 'Die anderen stimmen ab.';
+        opts = d.options.map(o => '<button class="btn' + (d.voted === o.id ? ' sel' : '') + '" data-vote="' + o.id + '">' + (d.voted === o.id ? '👄 ' : '') + o.name + '</button>').join('');
+      }
+    }
     else if (d.phase === 'over') {
       head = d.wertung ? (d.won ? '🏆 Du hast gewonnen!' : '📸 Das war\'s!') : '📸 Das war\'s!';
       sub = (d.wertung ? d.score + (d.score === 1 ? ' Punkt' : ' Punkte') + ' · ' : '') + (d.host ? 'Der 💾-Knopf am Fernseher speichert die Fotos.' : 'Der Host kann nochmal starten.');
@@ -153,7 +164,8 @@
     show('fsHeart', d.phase === 'show' && d.wertung && d.step === 1 && !d.mine);
     $('fsHeart').classList.toggle('on', !!d.hearted);
     const nextText = { show: d.step ? '⏭ Nächstes Paar' : '⏭ Aufdecken', gallery: '⏭ Weiter', riddle: d.solved !== null && d.solved !== undefined ? '⏭ Nächstes Rätsel' : '⏭ Auflösen',
-      judge: d.step === 0 ? '⏭ Auflösen' : d.step === 1 ? (d.i < d.n ? '⏭ Nächstes Lächeln' : '⏭ Ergebnis') : '⏭ Weiter' }[d.phase]
+      judge: d.step === 0 ? '⏭ Auflösen' : d.step === 1 ? (d.i < d.n ? '⏭ Nächstes Lächeln' : '⏭ Ergebnis') : '⏭ Weiter',
+      mvote: d.step === 0 ? '⏭ Auflösen' : '⏭ Weiter' }[d.phase]
       || (shoot ? '⏭ Nicht mehr warten (' + d.count + '/' + d.of + ')' : '');
     show('fsNext', d.host && !!nextText); $('fsNext').textContent = nextText;
     show('fsAgain', d.host && d.phase === 'over');
