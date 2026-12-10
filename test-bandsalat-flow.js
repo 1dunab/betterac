@@ -178,7 +178,14 @@ function fakeAudio(w) {
   p3.q('#bsOpts .bsmode').click(); await sleep(20);
   check(p3.q('#bsOpts .bsmode').classList.contains('warn') && sp(p3, 'mel').mode === 'scale', 'switching the mode of a full track asks first');
   p3.q('#bsOpts .bsmode').click(); await sleep(30);
-  check(sp(p3, 'mel').mode === 'role' && !on(p3, 'mel') && p3.qa('#bsSurface .bscell').length === 80, 'the second tap: chord tones, five rows, empty');
+  check(sp(p3, 'mel').mode === 'chroma' && !on(p3, 'mel') && p3.qa('#bsSurface .bscell').length === 13 * 16 && /Halbtöne/.test(p3.$('bsOpts').textContent),
+    'the second tap: every semitone, thirteen rows, empty');
+  p3.q('#bsOpts .bsmode').click(); await sleep(30);
+  check(sp(p3, 'mel').mode === 'role' && p3.qa('#bsSurface .bscell').length === 80, 'an empty track switches at once: chord tones, five rows');
+  p3.q('#bsOpts .bstab[data-k="bass"]').click(); await sleep(20);
+  p3.q('#bsOpts .bstone').click();
+  await sleep(30);
+  check(sp(p3, 'bass').sound === 'reese', 'the rolling bass steps on to the reese');
   p3.q('#bsOpts .bstab[data-k="beat"]').click(); await sleep(20);
   p3.q('#bsOpts .bsempty').click(); await sleep(40);
   check(!on(p3, 'beat') && on(p3, 'bass') && p3.qa('#bsSurface .bscell.on').length === 0, 'the broom clears this track only');

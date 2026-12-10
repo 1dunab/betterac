@@ -129,9 +129,11 @@
   // the Baukasten's four tracks and their sounds (the same lists as in music.js)
   const TABS = [['beat', '🥁 Beat'], ['bass', '🎸 Bass'], ['akk', '🎹 Akkorde'], ['mel', '🎵 Melodie']];
   const TAB_NAME = { beat: 'Beat', bass: 'Bass', akk: 'Akkorde', mel: 'Melodie' };
-  const SOUNDS = { bass: ['bass', 'sub', 'acid', 'rollbass'], akk: ['pad', 'supersaw', 'pluck', 'epiano', 'orgel', 'piano'], mel: ['glocken', 'lead', 'pluck', 'synth', 'supersaw', 'piano'] };
+  const SOUNDS = { bass: ['bass', 'sub', 'acid', 'rollbass', 'reese', 'growl'], akk: ['pad', 'supersaw', 'pluck', 'epiano', 'orgel', 'piano'], mel: ['glocken', 'lead', 'pluck', 'synth', 'supersaw', 'piano'] };
   const SOUND_NAME = { bass: 'Bass', sub: 'Sub', acid: 'Acid', rollbass: 'Roll-Bass', pad: 'Pad', supersaw: 'Supersaw', pluck: 'Pluck', epiano: 'E-Piano',
-    orgel: 'Orgel', piano: 'Klavier', glocken: 'Pling', lead: 'Lead', synth: 'Synth' };
+    orgel: 'Orgel', piano: 'Klavier', glocken: 'Pling', lead: 'Lead', synth: 'Synth', reese: 'Reese', growl: 'Growl' };
+  // the mode chip goes round: chord tones → scale → every semitone
+  const MODE_NAME = { role: '🎯 Akkordtöne', scale: '🎼 Tonleiter', chroma: '🎹 Halbtöne' }, NEXT_MODE = { role: 'scale', scale: 'chroma', chroma: 'role' };
   const WIPE = 26;                    // px of wiping per shaker hit
   const KEYS = 'asdfghjkl;';          // computer keyboard for testing at the desk
 
@@ -247,8 +249,9 @@
         + chip('bstone', '', '🔊 ' + (SOUND_NAME[sp.sound] || sp.sound) + ' ▸', false)
         + chip('bshold', '', '▬ halten', sp.hold)
         + chip('bsspuroct', 'data-d="-1"', '▼', false) + '<span class="muted">Okt ' + (sp.oct > 0 ? '+' : '') + sp.oct + '</span>' + chip('bsspuroct', 'data-d="1"', '▲', false)
-        + chip('bsmode' + (modeArm > performance.now() ? ' warn' : ''), '', modeArm > performance.now() ? 'Nochmal: Spur wird leer' : sp.mode === 'role' ? '🎯 Akkordtöne' : '🎼 Tonleiter', false);
+        + chip('bsmode' + (modeArm > performance.now() ? ' warn' : ''), '', modeArm > performance.now() ? 'Nochmal: Spur wird leer' : MODE_NAME[sp.mode], false);
       if (sp.name) h += '<span class="muted" style="flex-basis:100%">✨ ' + esc(sp.name) + '</span>';
+      if (sp.rows > 15) h += '<span class="muted" style="flex-basis:100%">📱 ' + sp.rows + ' Zeilen: quer halten</span>';
     }
     $('bsOpts').innerHTML = h;
     $('bsOpts').style.display = h ? 'flex' : 'none';
@@ -270,7 +273,7 @@
     else if (cl.contains('bsmode')) {
       // the rows mean something else in the other mode: a full track is only emptied on the second tap
       if (sp.on.length && !(modeArm > performance.now())) { modeArm = performance.now() + 3000; setTimeout(() => { if (me && built === 'seq') opts(); }, 3100); }
-      else { modeArm = 0; toScreen({ t: 'bsMode', k, m: sp.mode === 'role' ? 'scale' : 'role' }); }
+      else { modeArm = 0; toScreen({ t: 'bsMode', k, m: NEXT_MODE[sp.mode] }); }
     }
     opts();
   });

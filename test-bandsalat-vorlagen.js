@@ -150,6 +150,42 @@ files.forEach(f => checkPack(V.parsePack(fs.readFileSync(path.join(DIR, f), 'utf
   ok(M.STYLES[back.style] && M.STYLES[back.style].key === 62 && M.STYLES[back.style].chords.map(c => c.root).join() === '0,8,3,10', 'and comes back the same');
 }
 
+// ---- semitones, diminished and augmented chords, other scales (for songs that need them, e.g. drum'n'bass) ----
+{
+  const CH = { bandsalat: 1, name: 'Halbtöne',
+    stil: { name: '⚡ Test', tempo: 174, tonart: 'c-moll', tonleiter: 'harmonisch', akkorde: ['Fm', 'Hdim', 'Bm7b5', 'Caug'], kit: 'dnb', bass: 'sub' },
+    vorlagen: [
+      { name: 'Halbton-Bass', spur: 'bass', modus: 'chromatisch', klang: 'reese', takte: 2, zeilen: { '0': 'x...............|................', '11': '....x===........|................', '13': '................|x...............' } },
+      { name: 'Vierklang', spur: 'akkorde', zeilen: { grund: 'x', terz: 'x', quinte: 'x', wuerze: 'x' } },
+      { name: 'Harmonisch', spur: 'melodie', zeilen: { '7': 'x...' } }
+    ] };
+  const p = V.parsePack(CH, 'halbtoene.json'), st = M.STYLES[p.style];
+  eq(p.errors.join(' · '), '', 'semitone rows, dim/aug chords, a scale and a growl-free reese bass read without a complaint');
+  ok(st.kit === 'dnb' && st.bpm === 174 && st.scale7.join() === '0,2,3,5,7,8,11', 'the drum\'n\'bass kit, 174 BPM, harmonic minor');
+  eq(st.chords.map(c => c.name + ':' + c.root + ':' + M.quality(c)).join(' '), 'Fm:5:1 Hdim:11:dim Bm7b5:11:half Caug:0:aug', 'four chord qualities (B is H)');
+  const [bs, ak, ml] = p.items.map(i => i.spur);
+  ok(bs.mode === 'chroma' && bs.rows === 25 && bs.sound === 'reese', 'a semitone above 12 makes two octaves of rows; the reese bass');
+  const b = M.create({ style: p.style, backing: 'off', t: 0 });
+  b.join(1); b.spurLoad(1, 'bass', bs); b.spurLoad(1, 'akk', ak); b.spurLoad(1, 'mel', ml);
+  const out = [];
+  for (let t = 0; t < 64 * b.stepDur(); t += 1 / 60) out.push(...b.advance(t, 0.12).notes);
+  const at = (inst, from, to) => out.filter(n => n.inst === inst && n.step >= from && n.step < to).map(n => n.midi).sort((x, y) => x - y).join();
+  eq(at('bass', 0, 32), '36,47,49', 'semitones 0, 11 and 13 above C2: C, H and C♯ — notes outside the scale exist');
+  eq(at('akk', 16, 17), '59,62,65,68', 'H diminished with its diminished seventh: H D F A♭');
+  eq(at('akk', 32, 33), '59,62,65,69', 'half-diminished: the seventh is A');
+  eq(at('akk', 48, 49), '60,64,68,69', 'C augmented: C E G♯');
+  eq(at('mel', 0, 1), '83', 'harmonic minor: degree 7 is H, not B♭');
+  eq(M.spurLabels(st, bs).slice(-13).join(' '), 'C′ H B♭ A A♭ G G♭ F E E♭ D D♭ C', 'the phone names every semitone');
+  const f = V.fromSpur(bs);
+  ok(f.modus === 'chromatisch' && f.zeilen['13'] && f.zeilen['0'] && f.zeilen['11'], 'a semitone track goes back to a file with its rows');
+  eq(JSON.stringify(V.toSpur(f).cells), JSON.stringify(bs.cells), 'and reads back the same');
+  const so = V.songFile((() => { const d = M.create({ style: p.style, backing: 'off', t: 0 }); d.join(1); d.spurLoad(1, 'bass', bs); return d.exportSong(); })(), { name: 'x' });
+  ok(so.stil.tonleiter === 'harmonisch' && so.stil.akkorde.join() === 'Fm,Hdim,Hm7b5,Caug' && so.stil.kit === 'dnb', 'a saved song keeps scale, chord qualities and kit: ' + JSON.stringify(so.stil));
+  const again = M.STYLES[V.parsePack(so, 'songs/x.json').style];
+  ok(again.scale7.join() === st.scale7.join() && again.chords.map(M.quality).join() === '1,dim,half,aug', 'and reads back the same');
+  ok(V.parsePack({ stil: { tonart: 'c-moll', tonleiter: 'lydisch-blau', akkorde: ['Cm'] } }).errors[0].includes('Tonleiter'), 'an unknown scale is reported');
+}
+
 // ---- MIDI ----
 function vlq(n) { const out = [n & 0x7f]; while ((n >>= 7)) out.unshift((n & 0x7f) | 0x80); return out; }
 function track(events) {    // [tick, bytes]
@@ -187,7 +223,7 @@ function midiFile(tracks, ppq) {
   eq(p.items.map(i => i.kind + ':' + i.name + ':' + i.spur.bars).join(' '), 'beat:Drums:2 bass:Bass:4 akk:Strings:4 mel:Lead:4', 'one template per track: drums, bass (low), chords (several at once), melody');
   const [dr, bs, ak, ld] = p.items.map(i => i.spur), R = (v) => M.BEAT_ROWS.indexOf(v);
   ok(on(dr).includes(R('kick') + ':0:1') && on(dr).includes(R('hat') + ':2:1') && on(dr).includes(R('crash') + ':0:1') && on(dr).split(' ').length === 17, 'General MIDI drums land on kick, hat and crash');
-  ok(bs.mode === 'scale' && bs.cells.filter(Boolean).length === 16, 'the bass: sixteen notes in the scale');
+  ok(bs.mode === 'chroma' && bs.rows === 25 && bs.oct === -1 && bs.cells.filter(Boolean).length === 16, 'the bass: sixteen notes in exact semitones, two octaves of rows reaching below its register');
   // the bass's notes come back as the pitches that were written
   const band = M.create({ style: p.style, backing: 'off', t: 0 });
   band.join(1); band.spurLoad(1, 'bass', bs); band.spurLoad(1, 'akk', ak); band.spurLoad(1, 'mel', ld);

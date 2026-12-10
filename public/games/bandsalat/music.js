@@ -25,19 +25,25 @@
   // ---- the Baukasten: four tracks per player ----
   // drum: one row per drum. role: the tones of the bar's chord (they follow the chords, nothing can sound wrong).
   // scale: the seven steps of the key's scale, fixed tones (8 rows: one octave and the next key note, or 15: two).
+  // chroma: every semitone above the key note, for notes written off a real song (13 rows: one octave, or 25: two).
   const KINDS = ['beat', 'bass', 'akk', 'mel'];
   const BEAT_ROWS = ['crash', 'openhat', 'hat', 'clap', 'snare', 'kick'];   // top to bottom on the phone
   const ROLE_ROWS = ['okt', 'wuerze', 'quinte', 'terz', 'grund'];          // top to bottom; role = 4 - row
   const SPUR_MODE = { beat: 'drum', bass: 'role', akk: 'role', mel: 'scale' };
-  const SPUR_SOUNDS = { beat: [], bass: ['bass', 'sub', 'acid', 'rollbass'], akk: ['pad', 'supersaw', 'pluck', 'epiano', 'orgel', 'piano'],
+  const SPUR_SOUNDS = { beat: [], bass: ['bass', 'sub', 'acid', 'rollbass', 'reese', 'growl'], akk: ['pad', 'supersaw', 'pluck', 'epiano', 'orgel', 'piano'],
     mel: ['glocken', 'lead', 'pluck', 'synth', 'supersaw', 'piano'] };
   const REG = { bass: 28, akk: 52, mel: 64 };   // a track's key note (scale) or chord root (role) sits in the octave from here
   const NOTE_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'H'];   // German: H is B
   const SHARP_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'H'];
 
   const MINOR = [0, 3, 5, 7, 10], MAJOR = [0, 2, 4, 7, 9];              // five-note scales for the live keyboard
-  const MINOR7 = [0, 2, 3, 5, 7, 8, 10], MAJOR7 = [0, 2, 4, 5, 7, 9, 11]; // seven-note scales for the Baukasten
-  const ch = (name, root, minor) => ({ name, root, minor: !!minor });  // root: semitones above the key note
+  // seven-note scales for the Baukasten; a style uses natural minor or major unless its pack names another
+  const SCALES7 = { moll: [0, 2, 3, 5, 7, 8, 10], harmonisch: [0, 2, 3, 5, 7, 8, 11], dorisch: [0, 2, 3, 5, 7, 9, 10],
+    phrygisch: [0, 1, 3, 5, 7, 8, 10], dur: [0, 2, 4, 5, 7, 9, 11], mixolydisch: [0, 2, 4, 5, 7, 9, 10] };
+  const MINOR7 = SCALES7.moll, MAJOR7 = SCALES7.dur;
+  // a chord: root in semitones above the key note; q: 1 minor, 'dim' diminished, 'half' half-diminished (m7♭5), 'aug' augmented
+  const ch = (name, root, q) => ({ name, root, minor: q === 1 || q === true, dim: q === 'dim' || q === 'half', half: q === 'half', aug: q === 'aug' });
+  const quality = (c) => c.half ? 'half' : c.dim ? 'dim' : c.aug ? 'aug' : c.minor ? 1 : 0;
   const pat = (s) => s.split('').map(c => c === 'x' ? 1 : 0);
   // swing: odd sixteenths come late. pump: how deep everything but the drums ducks under a kick. hall: reverb and echo
   const STYLES = {
@@ -63,26 +69,28 @@
   const mod = (a, n) => ((a % n) + n) % n;
 
   function finishStyle(s) {
-    s.scale7 = s.scale === MAJOR ? MAJOR7 : MINOR7;
+    s.scale7 = s.scale7 || (s.scale === MAJOR ? MAJOR7 : MINOR7);
     s.swing = s.swing || 0; s.pump = s.pump || 0; s.hall = s.hall || 0;
     if (!s.beat) s.beat = { kick: pat('x...x...x...x...'), hat: pat('..x...x...x...x.') };
     return s;
   }
   BUILTIN.forEach(k => finishStyle(STYLES[k]));
-  // a style from a template pack: { label, bpm, pc (key note 0..11), minor, chords: [{ name, root (0..11 above the key), minor }],
-  // kit, bass, swing, pump, hall }. Its key note lands in the same octave as the built-in ones.
+  // a style from a template pack: { label, bpm, pc (key note 0..11), minor, scale7 (optional), chords: [{ name, root (0..11 above
+  // the key), minor, dim, half, aug }], kit, bass, swing, pump, hall }. Its key note lands in the same octave as the built-in ones.
   function addStyle(key, d) {
     if (!d || !Array.isArray(d.chords) || !d.chords.length) return null;
     STYLES[key] = finishStyle({ label: String(d.label || key).slice(0, 40), bpm: clamp(Math.round(+d.bpm || 120), BPM_MIN, BPM_MAX),
       swing: clamp(+d.swing || 0, 0, 0.3), key: 52 + mod((d.pc | 0) - 4, 12), scale: d.minor === false ? MAJOR : MINOR,
+      scale7: Array.isArray(d.scale7) && d.scale7.length === 7 && d.scale7[0] === 0 && d.scale7.every((x, i) => i === 0 || (x > d.scale7[i - 1] && x < 12)) ? d.scale7.slice() : null,
       kit: d.kit || 'tight', bass: d.bass || 'round', pump: clamp(+d.pump || 0, 0, 0.8), hall: clamp(+d.hall || 0, 0, 1.5),
-      chords: d.chords.slice(0, MAX_CHORDS).map(c => ch(String(c.name || '?').slice(0, 8), mod(c.root | 0, 12), c.minor)), pack: true });
+      chords: d.chords.slice(0, MAX_CHORDS).map(c => ch(String(c.name || '?').slice(0, 8), mod(c.root | 0, 12), quality(c))), pack: true });
     return STYLES[key];
   }
 
   function keyMidi(style, deg, oct) { return style.key + style.scale[mod(deg, 5)] + 12 * Math.floor(deg / 5) + 12 * (oct || 0); }
-  // role: 0 root, 1 third, 2 fifth, 3 spice (the seventh in minor, the sixth in major), 4 octave
-  const roleStep = (c, role) => [0, c.minor ? 3 : 4, 7, c.minor ? 10 : 9, 12][clamp(role | 0, 0, 4)];
+  // role: 0 root, 1 third, 2 fifth, 3 spice (the seventh in minor, the sixth in major, the diminished seventh), 4 octave
+  const third = (c) => (c.minor || c.dim ? 3 : 4), fifth = (c) => (c.dim ? 6 : c.aug ? 8 : 7);
+  const roleStep = (c, role) => [0, third(c), fifth(c), c.half ? 10 : c.dim ? 9 : c.minor ? 10 : 9, 12][clamp(role | 0, 0, 4)];
   function bassMidi(style, ci, role) {
     const c = style.chords[ci];
     let base = style.key + c.root;
@@ -91,7 +99,7 @@
   }
   // which of the ten keyboard keys belong to a chord (the phone lights them up)
   function chordKeys(style, ci) {
-    const c = style.chords[ci], tones = [c.root, c.root + (c.minor ? 3 : 4), c.root + 7].map(x => mod(x, 12));
+    const c = style.chords[ci], tones = [c.root, c.root + third(c), c.root + fifth(c)].map(x => mod(x, 12));
     const out = [];
     for (let d = 0; d < 10; d++) if (tones.includes(mod(style.scale[d % 5], 12))) out.push(d);
     return out;
@@ -108,22 +116,27 @@
       return inReg(style.key + c.root, REG[sp.kind]) + roleStep(c, role) + up;
     }
     const d = sp.rows - 1 - r;
+    if (sp.mode === 'chroma') return inReg(style.key, REG[sp.kind]) + d + up;
     return inReg(style.key, REG[sp.kind]) + style.scale7[d % 7] + 12 * Math.floor(d / 7) + up;
   }
   // what the phone writes next to each row
   function spurLabels(style, sp) {
     if (sp.mode === 'drum') return ['Becken', 'HH offen', 'Hi-Hat', 'Clap', 'Snare', 'Kick'];
     if (sp.mode === 'role') return ['Okt', 'Würze', 'Quinte', 'Terz', 'Grund'];
-    const out = [];
-    for (let r = 0; r < sp.rows; r++) { const d = sp.rows - 1 - r; out.push(noteName(style.key + style.scale7[d % 7], style.key, style.scale === MINOR) + (d >= 14 ? '″' : d >= 7 ? '′' : '')); }
+    const out = [], minor = style.scale === MINOR;
+    for (let r = 0; r < sp.rows; r++) {
+      const d = sp.rows - 1 - r;
+      out.push(sp.mode === 'chroma' ? noteName(style.key + d, style.key, minor) + (d >= 24 ? '″' : d >= 12 ? '′' : '')
+        : noteName(style.key + style.scale7[d % 7], style.key, minor) + (d >= 14 ? '″' : d >= 7 ? '′' : ''));
+    }
     return out;
   }
 
   // ---- tracks ----
   function newSpur(kind, o) {
     o = o || {};
-    const mode = kind === 'beat' ? 'drum' : (o.mode === 'role' || o.mode === 'scale' ? o.mode : SPUR_MODE[kind]);
-    const rows = mode === 'drum' ? BEAT_ROWS.length : mode === 'role' ? ROLE_ROWS.length : (o.rows === 15 ? 15 : 8);
+    const mode = kind === 'beat' ? 'drum' : (['role', 'scale', 'chroma'].includes(o.mode) ? o.mode : SPUR_MODE[kind]);
+    const rows = mode === 'drum' ? BEAT_ROWS.length : mode === 'role' ? ROLE_ROWS.length : mode === 'chroma' ? (o.rows === 25 ? 25 : 13) : (o.rows === 15 ? 15 : 8);
     const bars = [1, 2, 4, 8].includes(o.bars) ? o.bars : 1;
     const sounds = SPUR_SOUNDS[kind];
     return { kind, mode, rows, bars, cells: new Array(rows * SPB * bars).fill(0), acc: null,
@@ -357,10 +370,10 @@
       spurSound(id, k, s) { const sp = spurOf(id, k); if (!sp || !SPUR_SOUNDS[k].includes(s)) return false; sp.sound = s; return true; },
       spurHold(id, k, on) { const sp = spurOf(id, k); if (!sp || k === 'beat') return false; sp.hold = !!on; return true; },
       spurOct(id, k, d) { const sp = spurOf(id, k); if (!sp || k === 'beat') return false; sp.oct = clamp(sp.oct + (d > 0 ? 1 : -1), -2, 2); return true; },
-      // chord tones ⇄ scale: the rows mean something else, so the track starts empty
+      // chord tones ⇄ scale ⇄ semitones: the rows mean something else, so the track starts empty
       spurMode(id, k, mode) {
         const sp = spurOf(id, k);
-        if (!sp || k === 'beat' || (mode !== 'role' && mode !== 'scale') || mode === sp.mode) return false;
+        if (!sp || k === 'beat' || !['role', 'scale', 'chroma'].includes(mode) || mode === sp.mode) return false;
         st.players[id].spuren[k] = newSpur(k, { mode, bars: sp.bars, sound: sp.sound, hold: sp.hold, oct: sp.oct });
         return true;
       },
@@ -437,7 +450,7 @@
         if (st.finalAt !== null && to >= st.finalAt) {
           collect(cursor, st.finalAt, out.notes);
           const at = st.finalAt, c0 = style.chords[0];
-          [0, c0.minor ? 3 : 4, 7, 12].forEach(x => {
+          [0, third(c0), fifth(c0), 12].forEach(x => {
             const e = mk(0, 'keys', 0, at, 'finale', { sound: 'piano', dur: 28 });
             e.midi = style.key + c0.root + x; e.h = 0; out.notes.push(e);
           });
@@ -484,7 +497,7 @@
   }
 
   const api = { SPB, BARS, COMP, MAX_LOOPS, BPM_MIN, BPM_MAX, MAX_BARS, MAX_LEN, MAX_CHORDS, SONG, STYLES, BUILTIN, INSTS, DRUMS, PERC,
-    KEY_SOUNDS, KINDS, BEAT_ROWS, ROLE_ROWS, SPUR_MODE, SPUR_SOUNDS, REG, MINOR, MAJOR, MINOR7, MAJOR7, NOTE_NAMES, noteName,
+    KEY_SOUNDS, KINDS, BEAT_ROWS, ROLE_ROWS, SPUR_MODE, SPUR_SOUNDS, REG, MINOR, MAJOR, MINOR7, MAJOR7, SCALES7, NOTE_NAMES, noteName, third, fifth, quality,
     keyMidi, bassMidi, chordKeys, spurMidi, spurLabels, newSpur, setNote, isSpur, spurEmpty, spurCount, addStyle, create };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.BandMusic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

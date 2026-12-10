@@ -57,8 +57,9 @@ Neue Dateien sind ab dem nächsten Spielstart da.
 | `name` | so heißt der Stil im Spiel (gern mit Emoji) |
 | `tempo` | BPM, 60 bis 180 |
 | `tonart` | Grundton A–G (H = B), dazu `#` oder `b`, dann `moll` oder `dur`: `"a-moll"`, `"F#-moll"`, `"Bb-dur"`. Auch `"Am"` oder `"C"` |
-| `akkorde` | 1 bis 8 Akkorde, einer pro Takt, dann geht es von vorn los. Grundton wie oben, `m` für Moll: `"Am"`, `"F"`, `"C#m"`, `"Bb"`. Zusätze wie `7` oder `sus4` werden ignoriert |
-| `kit` | Schlagzeug: `soft`, `tight`, `hard`, `trance` |
+| `akkorde` | 1 bis 8 Akkorde, einer pro Takt, dann geht es von vorn los. Grundton wie oben, `m` für Moll: `"Am"`, `"F"`, `"C#m"`, `"Bb"`. Vermindert: `"Hdim"` oder `"H°"`, halbvermindert: `"Hm7b5"` oder `"Hø"`, übermäßig: `"Caug"` oder `"C+"`. Andere Zusätze wie `7` oder `sus4` werden ignoriert |
+| `tonleiter` | freiwillig, für den Modus `leiter`: `moll` (natürlich, Standard in Moll), `harmonisch` (Moll mit großer Septime, z. B. H in c-moll), `dorisch`, `phrygisch`, `dur` (Standard in Dur), `mixolydisch` |
+| `kit` | Schlagzeug: `soft`, `tight`, `hard`, `trance`, `dnb` (Drum'n'Bass: kurze, harte Kick, knallende Snare) |
 | `bass` | Charakter des Live-Basses: `round`, `pluck`, `acid`, `sub` |
 | `swing` | 0 bis 0.3: die ungeraden Sechzehntel kommen so viel später |
 | `pumpen` | 0 bis 0.8: alles außer dem Schlagzeug duckt sich unter jede Kick (Sidechain) |
@@ -70,8 +71,8 @@ Neue Dateien sind ab dem nächsten Spielstart da.
 |---|---|
 | `name` | so steht sie in der Liste |
 | `spur` | `beat`, `bass`, `akkorde` oder `melodie`: in welche der vier Spuren des Baukastens sie gehört |
-| `modus` | nur bei bass/akkorde/melodie. `akkord`: die Zeilen sind die Töne des gerade laufenden Akkords, das Muster folgt also den Akkorden. `leiter`: die Zeilen sind die Stufen der Tonleiter, feste Töne. Standard: bass und akkorde `akkord`, melodie `leiter` |
-| `klang` | bass: `bass`, `sub`, `acid`, `rollbass` · akkorde: `pad`, `supersaw`, `pluck`, `epiano`, `orgel`, `piano` · melodie: `glocken`, `lead`, `pluck`, `synth`, `supersaw`, `piano` |
+| `modus` | nur bei bass/akkorde/melodie. `akkord`: die Zeilen sind die Töne des gerade laufenden Akkords, das Muster folgt also den Akkorden. `leiter`: die Zeilen sind die Stufen der Tonleiter, feste Töne. `chromatisch`: die Zeilen sind Halbtöne, jeder Ton ist möglich (für Noten, die man von einem echten Song abschreibt). Standard: bass und akkorde `akkord`, melodie `leiter` |
+| `klang` | bass: `bass`, `sub`, `acid`, `rollbass`, `reese` (zwei verstimmte Sägezähne, die langsam schweben), `growl` (Drum'n'Bass-Growl: der Filter wabert im Sechzehntel-Takt) · akkorde: `pad`, `supersaw`, `pluck`, `epiano`, `orgel`, `piano` · melodie: `glocken`, `lead`, `pluck`, `synth`, `supersaw`, `piano` |
 | `takte` | 1, 2, 4 oder 8. Fehlt es, zählt die längste Zeile |
 | `oktave` | −2 bis 2: so viele Oktaven höher oder tiefer |
 | `halten` | `true`: jeder Ton klingt bis zum nächsten Ton der Spur |
@@ -98,16 +99,19 @@ Welche Zeilen es gibt:
 - **Modus akkord**: `grund`, `terz`, `quinte`, `wuerze`, `okt`. Das sind Grundton, Terz und Quinte des laufenden
   Akkords, die Würze (bei Moll-Akkorden die kleine Septime, bei Dur-Akkorden die Sexte) und die Oktave.
   Mehrere Zeilen auf demselben Schritt ergeben einen Akkord.
-- **Modus leiter**: `1` bis `15`, die Stufen der Tonleiter (natürliches Moll bzw. Dur). `1` ist der Grundton der
+- **Modus chromatisch**: `0` bis `24`, Halbtöne über dem Grundton der Tonart. `0` ist der Grundton, `12` eine Oktave
+  darüber, `24` zwei Oktaven darüber; in c-moll ist `11` das H, `13` das C♯. Alles über `12` macht die Spur zwei
+  Oktaven hoch.
+- **Modus leiter**: `1` bis `15`, die Stufen der Tonleiter (natürliches Moll bzw. Dur, oder die `tonleiter` des Stils). `1` ist der Grundton der
   Tonart, `8` eine Oktave darüber, `15` zwei Oktaven darüber. Töne außerhalb der Tonleiter gibt es nicht.
 
 Wie hoch die Töne liegen (dazu kommt `oktave` × 12, MIDI-Nummern):
 
-| Spur | Modus akkord: Grundton des Akkords | Modus leiter: Stufe 1 |
+| Spur | Modus akkord: Grundton des Akkords | Modus leiter: Stufe 1 / chromatisch: 0 |
 |---|---|---|
-| bass | unter 41 (29–40, z. B. A1 = 33) | 28–39 (A1 = 33) |
-| akkorde | 52–63 (A3 = 57) | 52–63 (A3 = 57) |
-| melodie | 64–75 (A4 = 69) | 64–75 (A4 = 69) |
+| bass | unter 41 (29–40, z. B. A1 = 33) | 28–39 (A1 = 33, C2 = 36) |
+| akkorde | 52–63 (A3 = 57) | 52–63 (A3 = 57, C4 = 60) |
+| melodie | 64–75 (A4 = 69) | 64–75 (A4 = 69, C5 = 72) |
 
 ### Sets
 

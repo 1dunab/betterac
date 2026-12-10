@@ -13,7 +13,8 @@
     soft: { lp: 6500, kickF: 46, kickDur: 0.38, snare: 0.13, hat: 0.7 },
     tight: { lp: 13000, kickF: 52, kickDur: 0.26, snare: 0.16, hat: 1 },
     hard: { lp: 17000, kickF: 50, kickDur: 0.34, snare: 0.18, hat: 1.1 },
-    trance: { lp: 18000, kickF: 47, kickDur: 0.5, snare: 0.2, hat: 1, punch: true, bigClap: true }
+    trance: { lp: 18000, kickF: 47, kickDur: 0.5, snare: 0.2, hat: 1, punch: true, bigClap: true },
+    dnb: { lp: 19000, kickF: 56, kickDur: 0.24, snare: 0.24, hat: 1.15, punch: true, crack: true }
   };
   const BASSES = { round: { type: 'triangle', cut: 500, q: 1 }, pluck: { type: 'sawtooth', cut: 1100, q: 3 }, acid: { type: 'sawtooth', cut: 1900, q: 9 },
     sub: { type: 'sine', cut: 400, q: 0.7 } };
@@ -33,6 +34,13 @@
     const duck = ctx.createGain();            // the tonal voices and their echoes; it ducks under the kick when the style pumps
     duck.connect(bus);
     let fx = null;                            // reverb and echo, built when a style first asks for them
+    let grit = null;                          // the growl's distortion curve, made once
+    function gritCurve() {
+      if (grit) return grit;
+      grit = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; grit[i] = Math.tanh(3.2 * x); }
+      return grit;
+    }
     function buildFx() {
       if (fx) return fx;
       const rev = ctx.createConvolver(), len = Math.round(ctx.sampleRate * HALL_S), ir = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -94,7 +102,15 @@
         if (kit.punch) { sweep('sine', 190, kit.kickF, t, kit.kickDur, 1.05 * v, 0.09); hiss(t, 0.012, 0.3 * v, 'highpass', 3000); sweep('triangle', 1300, 200, t, 0.02, 0.18 * v); return; }
         sweep('sine', kit.kickF * 3.2, kit.kickF, t, kit.kickDur, 1.0 * v, 0.07); sweep('triangle', 900, 120, t, 0.03, 0.25 * v);
       },
-      snare: (t, v) => { hiss(t, kit.snare, 0.9 * v, 'highpass', 1400); sweep('triangle', 210, 150, t, 0.1, 0.6 * v); },
+      snare: (t, v) => {
+        if (kit.crack) {      // drum'n'bass: a bright crack with a short body and a little room
+          const w = wet(0.35);
+          hiss(t, kit.snare, 1.0 * v, 'highpass', 1800); hiss(t, 0.05, 0.5 * v, 'bandpass', 4200, 1.5); sweep('triangle', 250, 185, t, 0.12, 0.7 * v);
+          if (w) hiss(t, 0.1, 0.4 * v, 'highpass', 2000, 0, 0.002, w);
+          return;
+        }
+        hiss(t, kit.snare, 0.9 * v, 'highpass', 1400); sweep('triangle', 210, 150, t, 0.1, 0.6 * v);
+      },
       hat: (t, v) => hiss(t, 0.05, 0.4 * v * kit.hat, 'highpass', 7500),
       openhat: (t, v) => hiss(t, 0.3, 0.32 * v * kit.hat, 'highpass', 7000),
       tom: (t, v) => sweep('sine', 210, 100, t, 0.32, 0.85 * v, 0.2),
@@ -205,6 +221,27 @@
         o.connect(lp); chain(sub, sg, env); lp.connect(env);
         env.gain.linearRampToValueAtTime(0.4 * v, t + 0.004); env.gain.exponentialRampToValueAtTime(0.12 * v, t + 0.12);
         return { src: [o, sub], rel: 0.04 };
+      },
+      reese(f, t, v, env) {        // two detuned saws that slowly drift against each other, a sub below
+        const lp = filt('lowpass', 900, 1.2), lfo = osc('sine', 0.35, t), lg = ctx.createGain();
+        lg.gain.value = 350; chain(lfo, lg, lp.frequency);
+        const src = [-18, 18].map(c => { const o = osc('sawtooth', f, t); o.detune.value = c; o.connect(lp); return o; });
+        const sub = osc('sine', f, t), sg = ctx.createGain();
+        sg.gain.value = 0.55; chain(sub, sg, env); lp.connect(env);
+        env.gain.linearRampToValueAtTime(0.3 * v, t + 0.012);
+        src.push(sub, lfo);
+        return { src, rel: 0.08 };
+      },
+      growl(f, t, v, env) {        // drum'n'bass growl: distorted saw and square, a resonant filter wobbling in sixteenths
+        const lp = filt('lowpass', 650, 8), lfo = osc('sine', bpm / 15, t), lg = ctx.createGain(), ws = ctx.createWaveShaper(), mix = ctx.createGain();
+        lg.gain.value = 520; chain(lfo, lg, lp.frequency);
+        ws.curve = gritCurve(); mix.gain.value = 0.55;
+        const o1 = osc('sawtooth', f, t), o2 = osc('square', f * 1.004, t);
+        o1.connect(mix); o2.connect(mix); chain(mix, ws, lp, env);
+        const sub = osc('sine', f, t), sg = ctx.createGain();
+        sg.gain.value = 0.5; chain(sub, sg, env);
+        env.gain.linearRampToValueAtTime(0.26 * v, t + 0.01);
+        return { src: [o1, o2, sub, lfo], rel: 0.06 };
       },
       acid(f, t, v, env) {         // a saw through a squealing filter
         const lp = filt('lowpass', 300 + 2600 * v, 14), o = osc('sawtooth', f, t);

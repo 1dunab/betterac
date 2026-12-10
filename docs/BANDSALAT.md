@@ -98,10 +98,16 @@ note lasts up to the next note of the track (pads).
 |---|---|---|
 | `drum` (beat only) | crash, openhat, hat, clap, snare, kick | — |
 | `role` (default for bass and akk) | okt, wuerze, quinte, terz, grund: the tones of the bar's chord | bass: `bassMidi` (root below 41); akk: root in 52–63; mel: root in 64–75 |
-| `scale` (default for mel) | degrees 8…1 (or 15…1): the seven-note scale of the key | degree 1 in 28–39 (bass), 52–63 (akk), 64–75 (mel) |
+| `scale` (default for mel) | degrees 8…1 (or 15…1): the seven-note scale of the key (natural minor / major, or the pack style's `tonleiter`: harmonic, dorian, phrygian, mixolydian) | degree 1 in 28–39 (bass), 52–63 (akk), 64–75 (mel) |
+| `chroma` | semitones 12…0 (or 24…0) above the key note: any note, for parts written off a real song (MIDI imports use it) | semitone 0 where scale degree 1 sits |
 
 Plus `oct` (−2…2 octaves), `vel` (0.2…1), the sound (`SPUR_SOUNDS`) and the template's name
-(cleared when the player edits the track). Switching the mode empties the track.
+(cleared when the player edits the track). Switching the mode empties the track; the phone's mode
+chip goes round role → scale → chroma.
+
+Chords have a quality (`ch(name, root, q)`): major, minor (`q` 1), diminished (`'dim'`: third 3,
+fifth 6, spice 9), half-diminished (`'half'`: spice 10) or augmented (`'aug'`: fifth 8). Built-in
+styles use major and minor only; packs may write `Hdim`, `Hm7b5`, `Caug`.
 
 ## Templates (Vorlagen)
 
@@ -180,7 +186,9 @@ bass as sources → envelope → gate, where the gate closes on "finger up". Ton
 through a `duck` gain (it dips under each kick when the style pumps) and, when the style has a
 `hall`, send into a generated reverb and a dotted-eighth echo. The Baukasten adds supersaw,
 pluck, pad, lead, sub, rollbass and acid; the `trance` kit has a long punchy kick and a bigger
-clap. `setStyle({kit, bass, pump, hall, bpm})` switches all of that mid-song. Everything runs
+clap; the `dnb` kit a short punchy kick and a cracking snare; `reese` (two drifting saws) and
+`growl` (distorted saw and square through a resonant filter that wobbles in sixteenths) are bass
+sounds for drum'n'bass. `setStyle({kit, bass, pump, hall, bpm})` switches all of that mid-song. Everything runs
 through one compressor and a trim gain into the shell's master. The levels were measured
 with an `OfflineAudioContext`: a single voice peaks at about 0.2–0.5, a full band with
 everything at once at about 0.7, so nothing clips. At most 20 held notes sound at a time;

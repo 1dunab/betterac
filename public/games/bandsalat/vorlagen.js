@@ -14,14 +14,18 @@
     melodie: 'mel', mel: 'mel', lead: 'mel', melody: 'mel' };
   const FILE_KIND = { beat: 'beat', bass: 'bass', akk: 'akkorde', mel: 'melodie' };
   const KIND_LABEL = { beat: 'Beat', bass: 'Bass', akk: 'Akkorde', mel: 'Melodie' };
-  const MODE_OF = { akkord: 'role', akkorde: 'role', akkordtoene: 'role', role: 'role', leiter: 'scale', tonleiter: 'scale', scale: 'scale' };
+  const MODE_OF = { akkord: 'role', akkorde: 'role', akkordtoene: 'role', role: 'role', leiter: 'scale', tonleiter: 'scale', scale: 'scale',
+    chromatisch: 'chroma', chroma: 'chroma', halbton: 'chroma', halbtoene: 'chroma', 'halbtöne': 'chroma' };
+  const MODE_OUT = { role: 'akkord', scale: 'leiter', chroma: 'chromatisch' };
+  const SCALE_OF = { moll: 'moll', natuerlich: 'moll', 'natürlich': 'moll', aeolisch: 'moll', harmonisch: 'harmonisch', 'harmonisch-moll': 'harmonisch',
+    dorisch: 'dorisch', phrygisch: 'phrygisch', dur: 'dur', ionisch: 'dur', mixolydisch: 'mixolydisch' };
   const ROW_OF = {
     drum: { kick: 'kick', bd: 'kick', bassdrum: 'kick', snare: 'snare', sd: 'snare', clap: 'clap', cp: 'clap', klatschen: 'clap',
       hat: 'hat', hh: 'hat', hihat: 'hat', 'hi-hat': 'hat', openhat: 'openhat', oh: 'openhat', crash: 'crash', becken: 'crash' },
     role: { grund: 'grund', root: 'grund', '1': 'grund', terz: 'terz', third: 'terz', '3': 'terz', quinte: 'quinte', fifth: 'quinte', '5': 'quinte',
       wuerze: 'wuerze', 'würze': 'wuerze', sept: 'wuerze', septime: 'wuerze', '7': 'wuerze', okt: 'okt', oktave: 'okt', octave: 'okt', '8': 'okt' }
   };
-  const KITS = ['soft', 'tight', 'hard', 'trance'], BASSES = ['round', 'pluck', 'acid', 'sub'];
+  const KITS = ['soft', 'tight', 'hard', 'trance', 'dnb'], BASSES = ['round', 'pluck', 'acid', 'sub'];
   const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'x';
 
   // ---- notes and keys: "a-moll", "F#-dur", "Am", "Bb" (H is B, as in German) ----
@@ -33,11 +37,14 @@
     const minor = m[3] ? /^(moll|minor|m)$/i.test(m[3]) : m[1] === m[1].toLowerCase();
     return { pc: notePc(m[1], m[2]), minor };
   }
+  // "Am", "F", "C#m7" (extras ignored), "Hdim" / "B°" (diminished), "Bm7b5" / "Bø" (half-diminished), "Caug" / "C+" (augmented)
   function parseChord(s, keyPc) {
-    const m = /^\s*([A-Ha-h])([#♯b♭]?)(m(?!aj))?/.exec(String(s || ''));
+    const m = /^\s*([A-Ha-h])([#♯b♭]?)(.*)$/.exec(String(s || ''));
     if (!m) return null;
-    return { name: String(s).trim().slice(0, 8), root: mod(notePc(m[1], m[2]) - keyPc, 12), minor: !!m[3] };
+    const rest = m[3].trim(), half = /^(m7b5|m7♭5|ø)/i.test(rest), dim = half || /^(dim|°)/i.test(rest), aug = !dim && /^(aug|\+)/i.test(rest);
+    return { name: String(s).trim().slice(0, 8), root: mod(notePc(m[1], m[2]) - keyPc, 12), minor: !dim && !aug && /^m(?!aj)/.test(rest), dim, half, aug };
   }
+  const chordSuffix = (c) => c.half ? 'm7b5' : c.dim ? 'dim' : c.aug ? 'aug' : c.minor ? 'm' : '';
   const keyName = (pc, minor) => M.noteName(pc, pc, minor) + (minor ? '-moll' : '-dur');
   // a "stil" object from a file → a style registered with music.js; returns its key, or null with a reason in errs
   function parseStyle(d, key, errs) {
@@ -45,7 +52,12 @@
     if (!k) { errs.push('Stil: unbekannte Tonart „' + d.tonart + '“'); return null; }
     const chords = (Array.isArray(d.akkorde) ? d.akkorde : []).slice(0, M.MAX_CHORDS).map(c => parseChord(c, k.pc));
     if (!chords.length || chords.some(c => !c)) { errs.push('Stil: die Akkorde sind nicht lesbar (z. B. ["Am","F","C","G"])'); return null; }
-    M.addStyle(key, { label: d.name || key, bpm: d.tempo, pc: k.pc, minor: k.minor, chords,
+    let scale7 = null;
+    if (d.tonleiter !== undefined) {
+      const sc = SCALE_OF[String(d.tonleiter).toLowerCase().trim()];
+      if (sc) scale7 = M.SCALES7[sc]; else errs.push('Stil: unbekannte Tonleiter „' + d.tonleiter + '“ (moll, harmonisch, dorisch, phrygisch, dur, mixolydisch)');
+    }
+    M.addStyle(key, { label: d.name || key, bpm: d.tempo, pc: k.pc, minor: k.minor, chords, scale7,
       kit: KITS.includes(d.kit) ? d.kit : 'tight', bass: BASSES.includes(d.bass) ? d.bass : 'round', swing: d.swing, pump: d.pumpen, hall: d.hall });
     return key;
   }
@@ -54,9 +66,11 @@
     const s = M.STYLES[key];
     if (!s) return undefined;
     if (M.BUILTIN.includes(key)) return key;
-    const pc = mod(s.key, 12), minor = s.scale === M.MINOR;
-    return { name: s.label, tempo: s.bpm, tonart: keyName(pc, minor), akkorde: s.chords.map(c => M.noteName(pc + c.root, pc, minor) + (c.minor ? 'm' : '')),
-      kit: s.kit, bass: s.bass, swing: s.swing, pumpen: s.pump, hall: s.hall };
+    const pc = mod(s.key, 12), minor = s.scale === M.MINOR, out = { name: s.label, tempo: s.bpm, tonart: keyName(pc, minor) };
+    const sc = Object.keys(M.SCALES7).find(k => M.SCALES7[k].join() === s.scale7.join());
+    if (sc && sc !== (minor ? 'moll' : 'dur')) out.tonleiter = sc;
+    return Object.assign(out, { akkorde: s.chords.map(c => M.noteName(pc + c.root, pc, minor) + chordSuffix(c)),
+      kit: s.kit, bass: s.bass, swing: s.swing, pumpen: s.pump, hall: s.hall });
   }
 
   // ---- one row of steps: x note, X accent, = longer, . rest; spaces and | are skipped ----
@@ -77,8 +91,9 @@
     const k = String(name).toLowerCase().trim();
     if (mode === 'drum') return M.BEAT_ROWS.indexOf(ROW_OF.drum[k]);
     if (mode === 'role') return M.ROLE_ROWS.indexOf(ROW_OF.role[k]);
-    const d = /^\d+$/.test(k) ? +k : 0;
-    return d >= 1 && d <= rows ? rows - d : -1;
+    const d = /^\d+$/.test(k) ? +k : -1;
+    if (mode === 'chroma') return d >= 0 && d < rows ? rows - 1 - d : -1;      // 0 is the key note
+    return d >= 1 && d <= rows ? rows - d : -1;                                 // 1 is the key note
   }
   // a template from a file → a track. Throws with a German reason if it cannot be read at all
   function toSpur(t) {
@@ -89,8 +104,9 @@
     const z = t.zeilen && typeof t.zeilen === 'object' ? t.zeilen : null;
     if (!z) throw new Error('„zeilen“ fehlt');
     const warn = [], parsed = [];
-    let rows = mode === 'scale' ? 8 : 0, longest = 0;
+    let rows = mode === 'scale' ? 8 : mode === 'chroma' ? 13 : 0, longest = 0;
     if (mode === 'scale') for (const name in z) if (/^\d+$/.test(name) && +name > 8) rows = 15;
+    if (mode === 'chroma') for (const name in z) if (/^\d+$/.test(name) && +name > 12) rows = 25;
     for (const name in z) {
       const p = parseSteps(z[name]), r = rowIndex(mode, rows || 99, name);
       if (p.bad) warn.push('Zeile „' + name + '“: ' + p.bad);
@@ -111,7 +127,7 @@
   function fromSpur(sp, name) {
     const t = { name: name || sp.name || KIND_LABEL[sp.kind], spur: FILE_KIND[sp.kind] };
     if (sp.kind !== 'beat') {
-      t.modus = sp.mode === 'role' ? 'akkord' : 'leiter'; t.klang = sp.sound;
+      t.modus = MODE_OUT[sp.mode]; t.klang = sp.sound;
       if (sp.oct) t.oktave = sp.oct;
       if (sp.hold) t.halten = true;
     }
@@ -128,7 +144,7 @@
         for (let k = 1; k < l && s + k < W; k++) ch[s + k] = '=';
       }
       if (!any) continue;
-      const row = sp.mode === 'drum' ? M.BEAT_ROWS[r] : sp.mode === 'role' ? M.ROLE_ROWS[r] : String(sp.rows - r);
+      const row = sp.mode === 'drum' ? M.BEAT_ROWS[r] : sp.mode === 'role' ? M.ROLE_ROWS[r] : String(sp.rows - r - (sp.mode === 'chroma' ? 1 : 0));
       let str = '';
       for (let b = 0; b < sp.bars; b++) str += (b ? '|' : '') + ch.slice(b * SPB, b * SPB + SPB).join('');
       t.zeilen[row] = str;
@@ -259,7 +275,7 @@
     const scale = key.minor ? M.MINOR7 : M.MAJOR7, triads = [];
     for (let d = 0; d < 7; d++) {
       const root = scale[d], third = mod(scale[(d + 2) % 7] - root, 12), fifth = mod(scale[(d + 4) % 7] - root, 12);
-      if (fifth === 7) triads.push({ root, minor: third === 3 });
+      if (fifth === 7 || fifth === 6) triads.push({ root, minor: third === 3 && fifth === 7, dim: fifth === 6 });
     }
     const seq = [];
     for (let bar = 0; bar < Math.min(nBars, 8); bar++) {
@@ -274,17 +290,18 @@
       if (!h.some(Boolean)) { seq.push(null); continue; }
       let best = null;
       triads.forEach(c => {
-        const tones = [c.root, c.root + (c.minor ? 3 : 4), c.root + 7].map(x => mod(x, 12));
+        const tones = [c.root, c.root + M.third(c), c.root + M.fifth(c)].map(x => mod(x, 12));
         let sc = 0;
         for (let i = 0; i < 12; i++) sc += tones.includes(i) ? h[i] : -0.5 * h[i];
         if (low && mod(low.pitch - key.pc, 12) === c.root) sc *= 1.15;
+        if (c.dim) sc *= 0.9;                                // a diminished chord only where nothing else fits
         if (!best || sc > best.sc) best = { sc, c };
       });
       seq.push(best.c);
     }
     if (!seq.some(Boolean)) return null;
     const filled = seq.map((c, i) => c || seq.find(Boolean));
-    for (const p of [1, 2, 4]) if (filled.every((c, i) => i < p || (c.root === filled[i % p].root && c.minor === filled[i % p].minor))) return filled.slice(0, p);
+    for (const p of [1, 2, 4]) if (filled.every((c, i) => i < p || (c.root === filled[i % p].root && M.quality(c) === M.quality(filled[i % p])))) return filled.slice(0, p);
     return filled;
   }
   function parseMidi(bytes, file) {
@@ -300,9 +317,9 @@
       (key.minor ? [[0, 1], [8, 0], [3, 0], [10, 0]] : [[0, 0], [7, 0], [9, 1], [5, 0]]).map(([root, minor]) => ({ root, minor: !!minor }));
     const styleKey = 'midi:' + slug(file || base);
     M.addStyle(styleKey, { label: '🎹 ' + base, bpm: Math.round(mid.tempo || 120), pc: key.pc, minor: key.minor, kit: 'tight', bass: 'round',
-      chords: chords.map(c => ({ name: M.noteName(key.pc + c.root, key.pc, key.minor) + (c.minor ? 'm' : ''), root: c.root, minor: c.minor })) });
+      chords: chords.map(c => Object.assign({}, c, { name: M.noteName(key.pc + c.root, key.pc, key.minor) + chordSuffix(c) })) });
     pack.style = styleKey;
-    const style = M.STYLES[styleKey], scale = style.scale7;
+    const style = M.STYLES[styleKey];
     // groups: per track and channel
     const groups = new Map();
     mid.notes.forEach(n => { const k = n.track * 16 + n.ch; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); });
@@ -316,23 +333,18 @@
         const avg = notes.reduce((s, n) => s + n.pitch, 0) / notes.length;
         const together = notes.filter(n => notes.some(o => o !== n && Math.abs(o.start - n.start) < step / 2)).length / notes.length;
         kind = avg < 48 ? 'bass' : together > 0.4 ? 'akk' : 'mel';
-        const b0 = 52 + mod(key.pc - 4, 12), lo = M.REG[kind] + mod(b0 - M.REG[kind], 12);
-        const deg = (pitch) => {
-          let o = Math.floor((pitch - lo) / 12), rel = pitch - lo - 12 * o, i = 0, bestD = 99;
-          for (let j = 0; j < 7; j++) { const dd = Math.abs(scale[j] - rel); if (dd < bestD) { bestD = dd; i = j; } }
-          if (12 - rel < bestD) { i = 0; o++; }
-          return i + 7 * o;
-        };
-        const ds = notes.map(n => deg(n.pitch)), dmin = Math.min(...ds), dmax = Math.max(...ds);
-        const oct = clamp(Math.floor(dmin / 7), -2, 2), rows = dmax - 7 * oct > 7 ? 15 : 8;
-        toRow = (n) => { let d = deg(n.pitch) - 7 * oct; while (d > rows - 1) d -= 7; while (d < 0) d += 7; return { r: rows - 1 - d, oct, rows }; };
+        // exact semitones above the key note of the track's register (chromatic mode): every written note comes back
+        const lo = M.REG[kind] + mod(style.key - M.REG[kind], 12);
+        const ds = notes.map(n => n.pitch - lo), dmin = Math.min(...ds), dmax = Math.max(...ds);
+        const oct = clamp(Math.floor(dmin / 12), -2, 2), rows = dmax - 12 * oct > 12 ? 25 : 13;
+        toRow = (n) => { let d = n.pitch - lo - 12 * oct; while (d > rows - 1) d -= 12; while (d < 0) d += 12; return { r: rows - 1 - d, oct, rows }; };
       }
       // up to 8 bars per template; a longer track becomes several, the same part only once
       const last = Math.max(...notes.map(n => n.end)), total = Math.ceil(last / barTicks), chunk = total > 8 ? 8 : [1, 2, 4, 8].find(x => x >= total);
       const seen = new Set();
       for (let c0 = 0; c0 < total && pack.items.length < 40; c0 += chunk) {
         const first = notes.find(n => n.ch !== 9) && toRow(notes[0]);
-        const sp = M.newSpur(kind, kind === 'beat' ? { bars: chunk } : { mode: 'scale', rows: first.rows, oct: first.oct, bars: chunk, sound: kind === 'bass' ? 'bass' : kind === 'akk' ? 'pad' : 'lead' });
+        const sp = M.newSpur(kind, kind === 'beat' ? { bars: chunk } : { mode: 'chroma', rows: first.rows, oct: first.oct, bars: chunk, sound: kind === 'bass' ? 'bass' : kind === 'akk' ? 'pad' : 'lead' });
         const W = SPB * chunk;
         notes.forEach(n => {
           const s = Math.round(n.start / step) - c0 * SPB, x = toRow(n);
