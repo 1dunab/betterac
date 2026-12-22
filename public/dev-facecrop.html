@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Dev: Profilbild zuschneiden</title>
+<!-- The phone's crop step alone, with a painted photo (or your own: "Eigenes Bild").
+     ?hoch=1   a portrait photo instead of a landscape one -->
+<style>
+  body { margin:0; background:#1c1c24; color:#fff; font-family:system-ui,sans-serif; display:flex; flex-direction:column; align-items:center; gap:14px; padding:20px; }
+  .btn { border:none; border-radius:12px; padding:12px 16px; font-size:16px; font-weight:700; background:#3a3a48; color:#fff; }
+  .btn.go { background:#30d158; color:#06250f; }
+  #out { display:flex; gap:16px; align-items:center; }
+  #out img { width:160px; height:160px; border-radius:50%; border:3px solid #0a84ff; }
+</style>
+</head>
+<body>
+<div>Ergebnis (160 px):</div>
+<div id="out"><img id="res" alt=""><span id="len" style="opacity:.7"></span></div>
+<div style="display:flex; gap:10px">
+  <button id="again" class="btn go">✂️ Zuschneiden</button>
+  <button id="own" class="btn">🖼️ Eigenes Bild</button>
+</div>
+<script src="core/snap.js"></script>
+<script src="core/facecrop.js"></script>
+<script>
+  const hoch = /hoch=1/.test(location.search);
+  // a painted "photo": sky, a person a little off-centre, some clutter around
+  function photo() {
+    const c = document.createElement('canvas'), W = hoch ? 900 : 1400, H = hoch ? 1400 : 900, o = c.getContext('2d');
+    c.width = W; c.height = H;
+    const g = o.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#7fb7d9'); g.addColorStop(1, '#3d6b45'); o.fillStyle = g; o.fillRect(0, 0, W, H);
+    for (let i = 0; i < 14; i++) { o.fillStyle = 'hsl(' + (i * 37 % 360) + ',50%,45%)'; o.fillRect((i * 173) % W, H * 0.62 + (i * 41) % 120, 90, 160); }
+    const x = W * 0.62, y = H * 0.4, s = Math.min(W, H) / 900;
+    o.fillStyle = '#c0392b'; o.beginPath(); o.ellipse(x, y + 300 * s, 170 * s, 140 * s, 0, Math.PI, 0); o.fill();
+    o.fillStyle = '#3b2a1a'; o.beginPath(); o.arc(x, y - 20 * s, 130 * s, 0, 7); o.fill();
+    o.fillStyle = '#f2c9a0'; o.beginPath(); o.ellipse(x, y + 20 * s, 100 * s, 125 * s, 0, 0, 7); o.fill();
+    o.fillStyle = '#222'; [-38, 38].forEach(d => { o.beginPath(); o.arc(x + d * s, y, 11 * s, 0, 7); o.fill(); });
+    o.strokeStyle = '#7a2a2a'; o.lineWidth = 9 * s; o.lineCap = 'round'; o.beginPath(); o.arc(x, y + 40 * s, 42 * s, 0.2 * Math.PI, 0.8 * Math.PI); o.stroke();
+    return c.toDataURL('image/jpeg', 0.85);
+  }
+  let src = photo();
+  const done = { onDone(url) { document.getElementById('res').src = url; document.getElementById('len').textContent = url.length + ' Zeichen'; }, onCancel(msg) { document.getElementById('len').textContent = msg || 'abgebrochen'; } };
+  document.getElementById('again').addEventListener('click', () => FaceCrop.open(src, done));
+  Snap.bind(document.getElementById('own'), { facing: 'user', max: 1024, quality: 0.85, onPhoto(p) { src = p.url; FaceCrop.open(src, done); } }).removeAttribute('capture');
+  FaceCrop.open(src, done);
+</script>
+</body>
+</html>

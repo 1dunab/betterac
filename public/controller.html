@@ -90,10 +90,11 @@
 <!-- ZENTRALE LOBBY: oben wer ich bin, in der Mitte der Spiele-Katalog (alle blättern und wünschen, der Host wählt),
      unten die Leiste: beim Host Einstellungen-Rest und START, bei den anderen, was der Host gerade ansieht -->
 <div id="v-shelllobby" class="view">
-  <div id="lobHead"><button id="faceBtn" title="Selfie als Spielfigur">📷</button><div id="helloName" class="big">Lobby</div><span id="lobInfo" class="muted"></span></div>
+  <div id="lobHead"><button id="faceBtn" title="Profilbild">📷</button><div id="helloName" class="big">Lobby</div><span id="lobInfo" class="muted"></span></div>
   <div id="faceMenu">
-    <div class="muted" id="faceNote">Dein Selfie erscheint auf dem Fernseher: in der Lobby und als deine Spielfigur.</div>
+    <div class="muted" id="faceNote">Dein Profilbild erscheint auf dem Fernseher und den Handys: in der Lobby und in vielen Spielen.</div>
     <button id="faceNew" class="btn go">📷 Selfie machen</button>
+    <button id="facePick" class="btn">🖼️ Bild wählen</button>
     <button id="faceDel" class="btn" style="display:none">🗑️ Ohne Bild</button>
   </div>
   <div id="gameCats"></div>
@@ -124,6 +125,8 @@
 <script src="airconsole-local.js?v=20260920-ffa-1"></script>
 <script src="core/wakelock.js"></script>
 <script src="core/snap.js"></script>
+<script src="core/faces.js"></script>
+<script src="core/facecrop.js"></script>
 <script src="core/movaudio.js"></script>
 <script src="core/mic.js"></script>
 <script src="core/voiceclip.js"></script>
@@ -165,10 +168,12 @@
   $('joinBtn').addEventListener('click', joinLobby);
   $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinLobby(); });
 
-  // ---------- Selfie als Avatar ----------
+  // ---------- Profilbild (Selfie oder Bild aus der Galerie) ----------
   // Das Bild bleibt auf dem Handy (localStorage) und geht nach dem Beitreten von selbst wieder an den Fernseher:
-  // die Lobby-Nachricht sagt, ob er eins hat (face). Aufgenommen wird über die Kamera-App (core/snap.js).
-  const FACE_NOTE = 'Dein Selfie erscheint auf dem Fernseher: in der Lobby und als deine Spielfigur.';
+  // die Lobby-Nachricht sagt, ob er eins hat (face). Das Foto kommt über die Kamera-App oder die Galerie
+  // (core/snap.js, ein Datei-Feld: mit capture die Frontkamera, ohne die Auswahl des Handys) und wird dann
+  // zugeschnitten (core/facecrop.js). Die Bilder der anderen schickt der Fernseher (shell faces → core/faces.js).
+  const FACE_NOTE = 'Dein Profilbild erscheint auf dem Fernseher und den Handys: in der Lobby und in vielen Spielen.';
   let myFace = null, faceTried = false;
   try { myFace = localStorage.getItem('playerFace') || null; } catch (e) {}
   function showFace() {
@@ -185,12 +190,23 @@
     ac.message(AirConsole.SCREEN, { t: 'shellFace', url: myFace });
   }
   $('faceBtn').addEventListener('click', () => { $('faceNote').textContent = FACE_NOTE; $('faceMenu').classList.toggle('on'); });
-  Snap.bind($('faceNew'), {
-    facing: 'user', max: 160, quality: 0.8, square: true,
+  // one file input for both buttons (games look for their own photo input with :not(#faceFile)): the selfie button
+  // asks for the front camera, the gallery button for the phone's own choice (photos, files, camera)
+  const faceInp = Snap.bind($('faceNew'), {
+    facing: 'user', max: 1024, quality: 0.85,
+    onOpen() { faceInp.setAttribute('capture', 'user'); },
     onStart() { $('faceNote').textContent = 'Einen Moment …'; },
-    onPhoto(p) { setFace(p.url); $('faceMenu').classList.remove('on'); },
+    onPhoto(p) {
+      $('faceNote').textContent = FACE_NOTE;
+      FaceCrop.open(p.url, {
+        onDone(url) { setFace(url); $('faceMenu').classList.remove('on'); },
+        onCancel(msg) { $('faceNote').textContent = msg ? '⚠️ ' + msg : FACE_NOTE; }
+      });
+    },
     onError(msg) { $('faceNote').textContent = '⚠️ ' + msg; }
-  }).id = 'faceFile';   // the games' photo buttons have file inputs of their own
+  });
+  faceInp.id = 'faceFile';
+  $('facePick').addEventListener('click', () => { faceInp.removeAttribute('capture'); faceInp.value = ''; faceInp.click(); });
   $('faceDel').addEventListener('click', () => { setFace(null); $('faceMenu').classList.remove('on'); });
   showFace();
 
@@ -322,7 +338,7 @@
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:6px';
       const dot = document.createElement('span');
-      dot.style.cssText = 'width:14px;height:14px;border-radius:50%;flex:none;background:' + p.color;
+      dot.innerHTML = Faces.html(p.id, 26, { name: p.name, color: p.color }); dot.style.flex = 'none';
       const nm = document.createElement('span'); nm.style.flex = '1'; nm.textContent = p.name + (p.id === d.player ? ' (du)' : '') + (p.away ? ' 💤' : '');
       const ed = document.createElement('button'); ed.className = 'gamebtn'; ed.textContent = '✏️';
       let editing = false;
@@ -502,6 +518,13 @@
       else if (d.cmd === 'enterGame') { inGame = true; myHost = d.host; updateAbort(); activeC = MODULES[d.game] || null; if (activeC) activeC.activate(); }
       else if (d.cmd === 'spectate') { inGame = true; myHost = d.host; updateAbort(); activeC = null; showView('spectate'); }
       else if (d.cmd === 'host') { myHost = d.host; updateAbort(); }
+      // the players' pictures, for games that show faces on the phone (Faces.html, drawFace); all: the whole set
+      else if (d.cmd === 'faces') {
+        if (d.all) Faces.clear();
+        Object.keys(d.faces || {}).forEach(id => Faces.set(+id, d.faces[id]));
+        if (d.who) Faces.known(d.who);
+        if (activeC && activeC.onFaces) activeC.onFaces();
+      }
     } else if (activeC && activeC.onMessage) {
       activeC.onMessage(d);
     }
