@@ -1,6 +1,6 @@
 // Fotosalat end to end: the real shell + real controllers in JSDOM. JSDOM has no camera and cannot decode
 // pictures, so the photo button's shrinking is replaced by a stand-in that returns a tiny JPEG data URL.
-// Checks the photo button, the three mini-games, hearts, votes, the riddle, a phone reload in the middle of a
+// Checks the photo button, the five mini-games, hearts, votes, the riddle, a phone reload in the middle of a
 // round, joining and leaving, the end and the rematch.
 const { makeDom, makeBus, visible } = require('./test-helpers');
 
@@ -209,6 +209,69 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   await until(() => st().phase.kind === 'over', 3000, 'over');
   await sleep(40);
   check(reported.length === 2 && !/gewonnen/.test(p1.$('fsText').textContent + p2.$('fsText').textContent), 'no winner without scoring');
+
+  // ================= Mini-Lächeln: a straight face, the smallest smile, the vote =================
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
+  await start({ spiel: 'laecheln', runden: 1, zeit: 180, wertung: 'an' });
+  const fileInput = (p) => p.q('input[type=file][accept="image/*"]:not(#faceFile)');
+  check(st().phase.kind === 'poker' && /Pokerface/.test(p2.$('fsText').textContent) && fileInput(p2).getAttribute('capture') === 'user', 'Mini-Lächeln: first a straight face, the camera app opens with the front camera');
+  await p1.snap(); await p2.snap(); await p4.snap();
+  await until(() => st().phase.kind === 'smile', 3000, 'then the smile');
+  await sleep(40);
+  const poker1 = p1.$('fsPic').getAttribute('src');
+  check(poker1 && poker1.startsWith(JPEG) && /Vergleich/.test(p1.$('fsCap').textContent) && p1.shown('fsPicWrap'), 'the phone shows its straight face for comparison');
+  await p1.snap(); await p2.snap();
+  check(p1.$('fsMine').getAttribute('src') === poker1 && p1.shown('fsMine') && p1.$('fsPic').getAttribute('src') !== poker1, 'after the smile: the smile big, the straight face small');
+  p1.$('fsNext').click(); await sleep(60);
+  check(st().phase.kind === 'judge' && st().phase.items.length === 2 && st().phase.step === 0, 'the host stops waiting: two smiles to judge, Dino took none');
+  const trio = [p1, p2, p4];
+  let jt = st().phase.items[0], jo = trio.find(p => p.id === jt.id), jv = trio.filter(p => p.id !== jt.id);
+  check(!jo.shown('fsOpts') && /Das bist du/.test(jo.$('fsText').textContent) && jv.every(p => p.qa('#fsOpts .btn').length === 2), 'who is judged keeps a straight face, the others get yes and no');
+  check(fileInput(p1).getAttribute('capture') === 'user' && !p1.shown('fsRow'), 'no photo button while voting');
+  jv[0].q('#fsOpts .btn[data-smile="1"]').click(); await sleep(40);
+  check(jt.votes[jv[0].id] === true && jv[0].q('#fsOpts .btn.sel').dataset.smile === '1', 'a vote is marked');
+  jo.send({ t: 'fsSmile', yes: true }); await sleep(30);
+  check(jt.votes[jo.id] === undefined, 'nobody votes on their own smile');
+  jv[1].q('#fsOpts .btn[data-smile="0"]').click();
+  await until(() => st().phase.step === 1, 3000, 'everybody voted: the verdict');
+  await sleep(40);
+  check(jt.ok && /erkannt/.test(jv[1].$('fsText').textContent) && /1 Ja · 1 Nein/.test(jv[1].$('fsSub').textContent), 'a tie: just about recognised, every phone shows it');
+  check(w.eval('active.canSave()') === true && /Nächstes Lächeln/.test(p1.$('fsNext').textContent), '💾 is offered, the host can go on');
+  await until(() => st().phase.i === 1, 3000, 'the next smile by itself');
+  await sleep(40);
+  jt = st().phase.items[1]; jv = trio.filter(p => p.id !== jt.id);
+  jv.forEach(p => p.q('#fsOpts .btn[data-smile="1"]').click());
+  await until(() => st().phase.step === 1, 3000, 'second verdict');
+  await sleep(20);
+  check(/Ergebnis/.test(p1.$('fsNext').textContent), 'after the last smile the host goes to the result');
+  p1.$('fsNext').click(); await sleep(60);
+  const champId = st().phase.items[0].id, champ = trio.find(p => p.id === champId);
+  check(st().phase.step === 2 && st().phase.best.join() === String(champId), 'the barely recognised smile is the smallest');
+  check(/Dein Lächeln war das kleinste/.test(champ.$('fsText').textContent) && trio.filter(p => p !== champ).every(p => p.$('fsText').textContent.includes(w.eval('shortName')(champId))), 'the phones know who it was');
+  check(dbg().album().some(b => b.imgs.length === 2 && /Mini-Lächeln/.test(b.cap)), 'the 💾 picture has straight face and smile side by side');
+  p1.$('fsNext').click(); await sleep(80);
+  check(st().phase.kind === 'over' && st().score[champId] === 3 && reported.length === 3 && reported[2].join() === String(champId), 'the smallest smile wins the evening point');
+
+  // ================= Kleinster Mund: one selfie, everybody picks =================
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
+  await start({ spiel: 'mund', runden: 1, zeit: 180, wertung: 'aus' });
+  check(st().phase.kind === 'mouth' && /kleinste Mund/.test(p4.$('fsText').textContent) && fileInput(p4).getAttribute('capture') === 'user', 'Kleinster Mund: a selfie with the front camera');
+  await p1.snap(); await p2.snap(); await p4.snap();
+  await until(() => st().phase.kind === 'mvote', 3000, 'then the vote');
+  await sleep(40);
+  check(st().phase.items.length === 3 && p1.qa('#fsOpts .btn').length === 2 && !p1.qa('#fsOpts .btn').some(b => b.dataset.vote === String(p1.id)), 'everybody gets the others to pick from');
+  p1.q('#fsOpts .btn[data-vote="' + p2.id + '"]').click(); await sleep(40);
+  check(st().phase.votes[p1.id] === p2.id && p1.q('#fsOpts .btn.sel').dataset.vote === String(p2.id), 'a pick is marked, with scoring off too');
+  p2.q('#fsOpts .btn[data-vote="' + p4.id + '"]').click(); p4.q('#fsOpts .btn[data-vote="' + p2.id + '"]').click();
+  await until(() => st().phase.step === 1, 3000, 'everybody picked: the result');
+  await sleep(40);
+  check(st().phase.best.join() === String(p2.id) && /Dein Mund war der kleinste/.test(p2.$('fsText').textContent) && /2 Stimmen/.test(p2.$('fsSub').textContent) && p1.$('fsText').textContent.includes(w.eval('shortName')(p2.id)), 'Ben has the smallest mouth, every phone knows');
+  check(dbg().album().some(b => /Kleinster Mund/.test(b.cap)) && w.eval('active.canSave()') === true, 'the mouths are in the 💾 picture');
+  p1.$('fsNext').click(); await sleep(80);
+  check(st().phase.kind === 'over' && reported.length === 3, 'without scoring no evening point');
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
+  await start({ spiel: 'jagd', runden: 1, zeit: 180, wertung: 'aus' });
+  check(fileInput(p2).getAttribute('capture') === 'environment', 'other mini-games open the back camera again');
 
   // ---- everybody leaves ----
   for (const l of ['c2', 'c4']) bus.disconnect(l);

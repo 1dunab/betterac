@@ -40,13 +40,17 @@
 </div>`);
   VIEWS.push('fotosalat');
 
-  const SHOOT = ['pose', 'copy', 'task', 'zshoot'];
+  const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile', 'mouth'];
+  const SELFIE = ['poker', 'smile', 'mouth'];       // face challenges: the camera app should open with the front camera
   const toScreen = (m) => ac.message(AirConsole.SCREEN, m);
   const vib = (p) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} };
   const show = (id, on, as) => { $(id).style.display = on ? (as || 'block') : 'none'; };
 
   // what this phone knows beyond the TV's word: the pose it was sent, its own last photo, and for which phase
   let s = null, tplUrl = null, mine = null, mineKey = null, busy = false, note = '';
+  // Mini-Lächeln: the straight face stays on the phone for the smile that follows (lost on a reload, which only
+  // costs the comparison on this phone; the TV has it)
+  let poker = null, pokerKey = null;
   // The photo goes to the TV while the phone is just back from the camera app, which is exactly when its connection
   // is at its worst. So it is not "sent and forgotten": as long as the TV says it has none for this phase (done is
   // false in its fsState), the phone hands it in again.
@@ -73,7 +77,8 @@
   function render() {
     const d = s, shoot = SHOOT.includes(d.phase);
     if (mineKey !== d.key) { mine = null; mineKey = d.key; note = ''; }        // a new phase: the old photo is history
-    let head = '', sub = '', cap = '', pic = null, opts = '';
+    if (d.phase === 'poker' && pokerKey !== d.key) poker = null;              // so is an older straight face
+    let head = '', sub = '', cap = '', pic = null, opts = '', thumb = d.phase === 'copy' ? mine : null;
     if (shoot) startTimer(d.left, $('fsClock'), () => {}); else { stopTimer(); $('fsClock').textContent = ''; }
 
     if (d.phase === 'pose') { head = '🕺 Mach eine Pose vor!'; sub = 'Die anderen müssen sie gleich nachstellen.'; pic = mine; }
@@ -103,6 +108,39 @@
         opts = d.options.map(o => '<button class="btn" data-guess="' + o.id + '">' + o.name + '</button>').join('') + '<button class="btn" data-guess="0" style="flex-basis:100%">🤷 Niemand – auflösen</button>';
       } else { head = '🔍 Was ist das?'; sub = 'Ruf es laut! ' + d.byName + ' entscheidet, wer es zuerst hatte.'; }
     }
+    else if (d.phase === 'poker') { head = '😐 Pokerface-Selfie'; sub = 'Ganz neutral schauen, gerade von vorn. Merk dir, wie du das Handy hältst.'; pic = mine; }
+    else if (d.phase === 'smile') {
+      const p = pokerKey === d.key - 1 ? poker : null;
+      head = '🙂 Dein kleinstes Lächeln';
+      sub = mine ? 'Sieht man es gerade noch? Sonst: 📷 Nochmal.' : 'Halt das Handy wie beim Pokerface und lächle nur ein winziges bisschen.';
+      pic = mine || p; cap = !mine && p ? 'Dein Pokerface zum Vergleich' : '';
+      thumb = mine && p;
+    }
+    else if (d.phase === 'judge') {
+      if (d.step === 2) {
+        const r = d.result;
+        head = d.best.length ? (d.smallest ? '🏆 Dein Lächeln war das kleinste!' : '🏆 Kleinstes Lächeln: ' + d.bestNames.join(', ')) : '😐 Keins erkannt: alle zu klein!';
+        sub = !r ? '' : r.ok ? 'Deins haben ' + r.yes + ' von ' + (r.yes + r.no) + ' gesehen.' : 'Deins hat keiner erkannt.';
+      } else if (d.step === 1) {
+        head = (d.mine ? 'Dein Lächeln: ' : d.byName + ': ') + (d.ok ? 'erkannt 🙂' : 'nicht erkannt 😐');
+        sub = d.yes + ' Ja · ' + d.no + ' Nein';
+      } else if (d.mine) { head = '🤫 Das bist du! Nicht verziehen.'; sub = 'Die anderen stimmen ab, ob sie ein Lächeln sehen.'; }
+      else {
+        head = '🙂 Lächelt ' + d.byName + '?'; sub = 'Schau genau zum Fernseher.';
+        opts = [[1, '🙂 Ja, ich seh\'s'], [0, '😐 Nein, Pokerface']].map(([v, t]) => '<button class="btn' + (d.voted === !!v ? ' sel' : '') + '" data-smile="' + v + '">' + t + '</button>').join('');
+      }
+    }
+    else if (d.phase === 'mouth') { head = '👄 Der kleinste Mund'; sub = mine ? 'Klein genug? Sonst: 📷 Nochmal.' : 'Selfie mit dem ganzen Gesicht im Bild. Mund so klein wie möglich!'; pic = mine; }
+    else if (d.phase === 'mvote') {
+      if (d.step === 1) {
+        head = d.smallest ? '🏆 Dein Mund war der kleinste!' : d.best.length ? '👄 Kleinster Mund: ' + d.bestNames.join(', ') : '🤷 Keiner hat abgestimmt';
+        sub = d.got === null ? '' : 'Du hast ' + d.got + (d.got === 1 ? ' Stimme' : ' Stimmen') + ' bekommen.';
+      } else {
+        head = '👄 Wer hat den kleinsten Mund?';
+        sub = d.options.length ? 'Schau zum Fernseher und tipp an, wer. Du kannst noch umentscheiden.' : 'Die anderen stimmen ab.';
+        opts = d.options.map(o => '<button class="btn' + (d.voted === o.id ? ' sel' : '') + '" data-vote="' + o.id + '">' + (d.voted === o.id ? '👄 ' : '') + o.name + '</button>').join('');
+      }
+    }
     else if (d.phase === 'over') {
       head = d.wertung ? (d.won ? '🏆 Du hast gewonnen!' : '📸 Das war\'s!') : '📸 Das war\'s!';
       sub = (d.wertung ? d.score + (d.score === 1 ? ' Punkt' : ' Punkte') + ' · ' : '') + (d.host ? 'Der 💾-Knopf am Fernseher speichert die Fotos.' : 'Der Host kann nochmal starten.');
@@ -118,25 +156,29 @@
       $('fsShoot').disabled = busy;
       $('fsShoot').textContent = busy ? '⏳ Einen Moment …' : (d.done ? '✅ Foto ist da · 📷 Nochmal' : '📷 Foto machen');
       $('fsShoot').style.background = d.done && !busy ? '#3a3a48' : ''; $('fsShoot').style.color = d.done && !busy ? '#fff' : '';
-      show('fsMine', d.phase === 'copy' && !!mine);
-      if (d.phase === 'copy' && mine) $('fsMine').src = mine;
+      show('fsMine', !!thumb);
+      if (thumb) $('fsMine').src = thumb;
+      shootInp.setAttribute('capture', SELFIE.includes(d.phase) ? 'user' : 'environment');
     }
     $('fsOpts').innerHTML = opts; show('fsOpts', !!opts, 'flex');
     show('fsHeart', d.phase === 'show' && d.wertung && d.step === 1 && !d.mine);
     $('fsHeart').classList.toggle('on', !!d.hearted);
-    const nextText = { show: d.step ? '⏭ Nächstes Paar' : '⏭ Aufdecken', gallery: '⏭ Weiter', riddle: d.solved !== null && d.solved !== undefined ? '⏭ Nächstes Rätsel' : '⏭ Auflösen' }[d.phase]
+    const nextText = { show: d.step ? '⏭ Nächstes Paar' : '⏭ Aufdecken', gallery: '⏭ Weiter', riddle: d.solved !== null && d.solved !== undefined ? '⏭ Nächstes Rätsel' : '⏭ Auflösen',
+      judge: d.step === 0 ? '⏭ Auflösen' : d.step === 1 ? (d.i < d.n ? '⏭ Nächstes Lächeln' : '⏭ Ergebnis') : '⏭ Weiter',
+      mvote: d.step === 0 ? '⏭ Auflösen' : '⏭ Weiter' }[d.phase]
       || (shoot ? '⏭ Nicht mehr warten (' + d.count + '/' + d.of + ')' : '');
     show('fsNext', d.host && !!nextText); $('fsNext').textContent = nextText;
     show('fsAgain', d.host && d.phase === 'over');
   }
 
   // ---------- Foto-Knopf ----------
-  window.Snap.bind($('fsShoot'), {
+  const shootInp = window.Snap.bind($('fsShoot'), {
     onStart() { busy = true; note = ''; if (s) render(); },
     onPhoto(p) {
       busy = false;
       if (!s || !SHOOT.includes(s.phase)) { if (s) { note = 'Zu spät, die Runde ist schon vorbei.'; render(); } return; }
       mine = p.url; mineKey = s.key; s.done = true; s.focus = { x: 0.5, y: 0.5 };
+      if (s.phase === 'poker') { poker = p.url; pokerKey = s.key; }
       vib(30);
       tries = 0;
       sendPhoto();
@@ -163,6 +205,7 @@
     if (!b) return;
     if (b.dataset.vote) { vib(15); toScreen({ t: 'fsVote', id: +b.dataset.vote }); }
     else if (b.dataset.guess !== undefined) { vib(15); toScreen({ t: 'fsGuess', id: +b.dataset.guess }); }
+    else if (b.dataset.smile !== undefined) { vib(15); toScreen({ t: 'fsSmile', yes: b.dataset.smile === '1' }); }
   });
   $('fsHeart').addEventListener('click', () => { vib(20); toScreen({ t: 'fsHeart' }); });
   $('fsNext').addEventListener('click', () => toScreen({ t: 'fsNext' }));
@@ -189,7 +232,7 @@
           s.done = true;
           if (performance.now() - sentAt > 1200 && tries < 6) sendPhoto();
         } else if (d.done) s.confirmed = true;
-        if (turn && (d.phase === 'show' && d.mine && d.step === 1)) vib([60, 40, 60]);
+        if (turn && (d.phase === 'show' || d.phase === 'judge') && d.mine && d.step === (d.phase === 'show' ? 1 : 0)) vib([60, 40, 60]);
         render();
       }
     }
