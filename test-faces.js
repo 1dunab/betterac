@@ -44,9 +44,11 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(facesMsgs(p1).some(m => m.faces[p2.id] === FACE) && p1.w.Faces.url(p2.id) === FACE && p2.w.Faces.url(p2.id) === FACE, "the screen hands Ben's picture to every phone");
   check(facesMsgs(p2).some(m => m.all) && facesMsgs(p2).pop().who[p1.id][0] === 'Anna', 'a phone gets the whole set and who is who');
   let html = p1.w.Faces.html(p2.id, 40), html1 = p2.w.Faces.html(p1.id, 40, { ring: true });
-  check(/class="pf pf-\d+"/.test(html) && html.includes('pf-' + p2.id) && />B</.test(html) && />A</.test(html1) && /border:/.test(html1) && /width:40px/.test(html), 'Faces.html: a round span with the initial underneath');
+  check(/class="pf pf-\d+"/.test(html) && html.includes('pf-' + p2.id) && /data-i="B"/.test(html) && /data-i="A"/.test(html1) && /border:/.test(html1) && /width:40px/.test(html), 'Faces.html: a round span with the initial underneath');
+  const btn = p1.w.document.createElement('button'); btn.innerHTML = html + 'Ben';
+  check(btn.textContent === 'Ben', 'it adds no text: a button with a face still reads "Ben"');
   check(p1.w.document.getElementById('pfFaces').textContent.includes('.pf-' + p2.id + '{background-image:url(' + FACE + ')'), 'and a style rule puts the picture on it');
-  check(/pf-/.test(w.Faces.html(p2.id, 30)) && />B</.test(w.Faces.html(p2.id, 30)), 'the screen has Faces.html too');
+  check(/pf-/.test(w.Faces.html(p2.id, 30)) && /data-i="B"/.test(w.Faces.html(p2.id, 30)), 'the screen has Faces.html too');
   check(!/<script/.test(p1.w.Faces.html(99, 30, { name: '<script>', color: '"red' })), 'names and colours are escaped');
   const n = bus.handlers.c2.inbox.length;
   p1.send({ t: 'shellWish', game: 'slither' }); await sleep(60);

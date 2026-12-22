@@ -123,7 +123,8 @@ own art is nicer than an initial (Münzjagd gives faceless heads two eyes), bran
 
 **In HTML** (TV overlays, and above all the phone): `Faces.html(id, px, o)` returns a round
 `<span class="pf pf-<id>">` of `px` diameter: the picture, or the colour with the initial.
-Put it in front of a name in a list, on a vote button, next to a score. It needs no redraw:
+Put it in front of a name in a list, on a vote button, next to a score. The span has no text
+(the initial comes from CSS), so `button.textContent` stays the name. It needs no redraw:
 when a picture arrives or changes later, a style rule puts it on every span of that player.
 `o` is optional: `{ name, color }` if you know them better than Faces does (the phone only
 knows the named players of the shell), `ring: true` for a border in the player's colour or

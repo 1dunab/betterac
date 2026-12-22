@@ -12,7 +12,8 @@
 //   drawFace(ctx, id, x, y, r, ring)   Canvas: Kreis mit Radius r um (x, y); ring: Randfarbe (Standard: Spielerfarbe),
 //                                      false = ohne Rand
 //   Faces.html(id, px, o)              HTML: ein runder <span class="pf"> mit px Durchmesser, Bild oder Farbe mit
-//                                      Anfangsbuchstabe. Kommt das Bild später, erscheint es von selbst (CSS-Regel).
+//                                      Anfangsbuchstabe (per CSS: der Span hat keinen Text, textContent eines Knopfs
+//                                      bleibt der Name). Kommt das Bild später, erscheint es von selbst (CSS-Regel).
 //                                      o (optional): { name, color, ring } überschreibt, was Faces über id weiß;
 //                                      ring: true = Rand in der Spielerfarbe, '#hex' = diese Farbe
 //   Faces.known(map)                   Handy: { id: [name, color] } — wer wie heißt (die Shell füllt das)
@@ -40,8 +41,8 @@
     }
     let s = '.pf{display:inline-block;flex:none;vertical-align:middle;box-sizing:border-box;border-radius:50%;overflow:hidden;' +
       'background:var(--pfc,#888) center/cover no-repeat;color:rgba(0,0,0,.55);font-weight:bold;font-family:system-ui,sans-serif;' +
-      'text-align:center;user-select:none}';
-    Object.keys(faces).forEach((id) => { s += '.pf-' + id + '{background-image:url(' + faces[id].url + ');color:transparent}'; });
+      'text-align:center;user-select:none}.pf::before{content:attr(data-i)}';
+    Object.keys(faces).forEach((id) => { s += '.pf-' + id + '{background-image:url(' + faces[id].url + ')}.pf-' + id + '::before{content:none}'; });
     sheet.textContent = s;
   }
 
@@ -64,9 +65,10 @@
       const p = who(id) || {}, col = o.color || p.color || '#888', size = Math.max(8, Math.round(px || 32));
       const bw = o.ring ? Math.max(2, Math.round(size * 0.07)) : 0;
       const ch = size >= 14 ? esc(initial({ name: o.name || p.name })) : '';
-      return '<span class="pf pf-' + (id | 0) + '" style="--pfc:' + esc(col) + ';width:' + size + 'px;height:' + size + 'px;' +
-        'line-height:' + (size - 2 * bw) + 'px;font-size:' + Math.round(size * 0.5) + 'px;' +
-        (bw ? 'border:' + bw + 'px solid ' + esc(o.ring === true ? col : o.ring) + ';' : '') + '">' + ch + '</span>';
+      // the initial comes from CSS (data-i): the span adds no text, so a button's textContent stays the name
+      return '<span class="pf pf-' + (id | 0) + '" data-i="' + ch + '" aria-hidden="true" style="--pfc:' + esc(col) +
+        ';width:' + size + 'px;height:' + size + 'px;line-height:' + (size - 2 * bw) + 'px;font-size:' + Math.round(size * 0.5) + 'px;' +
+        (bw ? 'border:' + bw + 'px solid ' + esc(o.ring === true ? col : o.ring) + ';' : '') + '"></span>';
     },
     url: (id) => (faces[id] ? faces[id].url : null),
     has(id) { const f = faces[id]; return !!f && f.im.complete && f.im.naturalWidth > 0; },
