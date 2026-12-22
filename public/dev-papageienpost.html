@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Papageienpost Dev</title>
+<!-- Papageienpost without lobby or phones: bots pick crews, captains send random post, diggers dig (mostly well).
+     ?n=6 players (2..10)   ?mode=teams|coop   ?fluch=1   ?koop=normal   ?sanduhr=0   ?faces=0 nobody has a selfie
+     ?teams=1 stays in the crew phase   ?over=1 plays until the end   ?seed=<n> the bots' luck
+     ?sim=<ms> fast-forwards with a fake clock
+     firefox --headless --no-remote --profile /tmp/ffp --window-size=980,620 \
+       --screenshot out.png "http://localhost:3000/dev-papageienpost.html?sim=20000" -->
+<style>
+  html,body { margin:0; background:#0a0a14; }
+  canvas { background:#0d0d1a; border-radius:10px; box-shadow:0 0 50px rgba(120,90,255,.18);
+           max-width:calc(100vw - 20px); max-height:calc(100vh - 20px); width:auto; height:auto;
+           width:min(calc(100vw - 20px), calc((100vh - 20px) * 1.6)); display:block; margin:10px auto; }
+</style>
+</head>
+<body>
+<canvas id="c" width="960" height="600"></canvas>
+<script>window.__AC_ROLE__ = 'screen';</script>
+<script src="core/sfx.js"></script>
+<script src="core/game-registry.js"></script>
+<script src="core/faces.js"></script>
+<script>
+  // ---- shell stubs ----
+  const q = new URLSearchParams(location.search);
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+  const NAMES = ['Anna', 'Ben', 'Cleo', 'Dino', 'Eva', 'Finn', 'Gül', 'Hugo', 'Ida', 'Jonas'];
+  const COLORS = ['#ff2d55', '#0a84ff', '#30d158', '#ffd60a', '#bf5af2', '#64d2ff', '#ff9f0a', '#ac8e68', '#ff6482', '#5e5ce6'];
+  const players = {};
+  const N = Math.max(2, Math.min(10, +q.get('n') || 6));
+  for (let i = 1; i <= N; i++) players[i] = { color: COLORS[i - 1], name: NAMES[i - 1], named: true };
+  const ids = Object.keys(players).map(Number);
+  if (q.get('faces') !== '0') ids.forEach(id => { if (id % 3 !== 0) Faces.set(id, Faces.demo(id - 1)); });
+  const nameOf = (id) => players[id] ? players[id].name : 'Spieler ' + id;
+  const shortName = nameOf;
+  const hostId = () => 1;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  // seeded, so a screenshot is the same every time
+  let seed = +q.get('seed') || 3;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  Math.random = rnd;
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  function setBanner(t) { console.log('BANNER:', t); }
+  function reportWinners(w) { console.log('Sieger:', w); }
+  function endToLobby(m) { document.title = 'LOBBY:' + m; console.log('endToLobby:', m); }
+  function rr(o, x, y, w, h, r) { o.beginPath(); o.moveTo(x + r, y); o.arcTo(x + w, y, x + w, y + h, r); o.arcTo(x + w, y + h, x, y + h, r); o.arcTo(x, y + h, x, y, r); o.arcTo(x, y, x + w, y, r); o.closePath(); }
+  function fitFont(o, text, max, start) { let f = start; o.font = 'bold ' + f + 'px system-ui,sans-serif'; while (o.measureText(text).width > max && f > 10) { f -= 2; o.font = 'bold ' + f + 'px system-ui,sans-serif'; } return f; }
+  const sent = [];
+  const ac = { message(to, d) { sent.push([to, d]); if (sent.length > 300) sent.shift(); } };
+  window.__sent = sent;
+  function devFail(msg) {
+    ctx.fillStyle = '#300'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    String(msg).match(/.{1,78}/g).forEach((line, i) => ctx.fillText(line, 20, 40 + i * 28));
+    console.error(msg);
+  }
+  window.addEventListener('error', (e) => devFail('JS-Fehler: ' + e.message));
+</script>
+<script src="games/papageienpost/meta.js"></script>
+<script src="games/papageienpost/woerter.js"></script>
+<script src="games/papageienpost/rules.js"></script>
+<script src="games/papageienpost/render.js"></script>
+<script src="games/papageienpost/screen.js"></script>
+<script>
+  const CLUES = ['Seefahrt', 'Küche', 'Winter', 'Musik', 'Tiere', 'Werkzeug', 'Märchen', 'Garten', 'Reise', 'Sport', 'Wetter', 'Geld'];
+  window.addEventListener('load', () => setTimeout(() => {
+    try {
+      const simMs = parseInt(q.get('sim') || '0', 10);
+      let fake = 1000;
+      const fakeClock = simMs > 0 || !!q.get('over');
+      if (fakeClock) performance.now = () => fake;
+      try { localStorage.removeItem('ppUsed'); } catch (e) {}
+      const game = window.GAMES.papageienpost();
+      window.__game = game;
+      game.start(ids.slice(), { modus: q.get('mode') === 'coop' ? 'coop' : 'teams', fluch: q.get('fluch') || '1', koop: q.get('koop') || 'normal',
+        sanduhr: q.get('sanduhr') || '0', eigene: q.get('eigene') || '', stimme: 'off' });
+      const dbg = () => game._debug();
+      if (!q.get('teams')) { game.onMessage(3, { t: 'ppCap', on: true }); game.onMessage(1, { t: 'ppGo' }); }
+      else { game.onMessage(3, { t: 'ppCap', on: true }); game.onMessage(4, { t: 'ppCap', on: true }); }
+      let due = 0, lastKey = '';
+      const frame = () => {
+        if (fakeClock) fake += 16.7;
+        const d = dbg(), st = d.state;
+        if (st && st.phase !== 'over') {
+          const key = st.phase + st.turn + st.log.length + ':' + st.picks;
+          if (key !== lastKey) { lastKey = key; due = performance.now() + (st.phase === 'clue' ? 2200 : 1500); }
+          if (performance.now() >= due) {
+            const crew = st.crews[st.turn];
+            if (st.phase === 'clue') {
+              const own = st.cards.filter(c => c.k === st.turn && !c.open).length;
+              game.onMessage(crew.captain, { t: 'ppClue', w: CLUES[Math.floor(rnd() * CLUES.length)], n: Math.max(1, Math.min(own, 1 + Math.floor(rnd() * 3))) });
+            } else {
+              const diggers = crew.members.filter(m => m !== crew.captain), who = diggers[Math.floor(rnd() * diggers.length)];
+              const hidden = st.cards.map((c, i) => i).filter(i => !st.cards[i].open);
+              const own = hidden.filter(i => st.cards[i].k === st.turn), sand = hidden.filter(i => st.cards[i].k === 2);
+              const r = rnd();
+              if (st.picks >= 2 && r < 0.25) game.onMessage(who, { t: 'ppStop' });
+              else {
+                const list = r < 0.68 && own.length ? own : r < 0.9 && sand.length ? sand : hidden.filter(i => st.cards[i].k !== 3 || rnd() < 0.15);
+                game.onMessage(who, { t: 'ppDig', i: list[Math.floor(rnd() * list.length)] });
+              }
+            }
+          }
+        }
+        game.render();
+      };
+      if (simMs > 0) for (let t = 0; t < simMs; t += 16.7) frame();
+      if (q.get('over')) { for (let i = 0; i < 60000 && !(dbg().state && dbg().state.phase === 'over'); i++) frame(); for (let i = 0; i < 120; i++) frame(); }
+      (function loop() { frame(); requestAnimationFrame(loop); })();
+      document.title = 'PAPAGEIENPOST-RUNNING';
+    } catch (e) { devFail('Boot-Fehler: ' + (e.stack || e.message)); }
+  }, 150));
+</script>
+</body>
+</html>

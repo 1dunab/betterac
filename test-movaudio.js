@@ -56,7 +56,7 @@ const throws = (fn) => { try { fn(); return null; } catch (e) { return e; } };
 // ---- what cannot work ----
 {
   const e = throws(() => M.extract(media('silent-video.mov')));
-  ok(e && /kein AAC-Ton/.test(e.message) && /vide/.test(e.message), 'a video without sound says so, and which tracks it has: ' + (e && e.message));
+  ok(e && e.name === 'NoSound' && /keine Tonspur/.test(e.message) && /vide/.test(e.message), 'a video without a sound track says so (NoSound), and which tracks it has: ' + (e && e.message));
   ok(throws(() => M.extract(new Uint8Array(100))), 'zeros are no movie');
   const cut = media('voice-iphone.mov'), half = cut.subarray(0, cut.length >> 1);
   ok(throws(() => M.extract(half)), 'half a file (moov at the end is missing) fails cleanly');
@@ -97,7 +97,7 @@ async function micTests() {
   ok(x.e && x.e.name === 'EncodingError' && x.tried.length === 3, 'nothing works: an EncodingError after three tries');
   ok(x.e && /video\/quicktime/.test(x.e.detail) && /KB/.test(x.e.detail) && /m4a: EncodingError/.test(x.e.detail) && /adts: EncodingError/.test(x.e.detail) && /direkt: EncodingError/.test(x.e.detail), 'and the detail says what was tried: ' + (x.e && x.e.detail));
   x = await micReads('silent-video.mov', 'video/quicktime', ['M4A ']);
-  ok(x.e && /Tonspur: kein AAC-Ton/.test(x.e.detail) && x.tried.join() === 'qt  ', 'a video without sound: the detail says so');
+  ok(x.e && x.e.name === 'NoSound' && /keine Tonspur \(vide/.test(x.e.detail) && x.tried.length === 0, 'a video without a sound track: NoSound at once, the detail lists its tracks');
 }
 
 // ---- decoded by ffmpeg, if it is there: the rewrapped sound is the original sound ----

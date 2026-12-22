@@ -35,6 +35,9 @@ function makeDom(file, role, bus, label, opts) {
         for (const k of Object.keys(opts.seedLocal)) w.localStorage.setItem(k, opts.seedLocal[k]);
       }
       w.HTMLCanvasElement.prototype.getContext = noopCtx;
+      // the wake-lock video (core/wakelock.js) starts at once; JSDOM cannot play media
+      w.HTMLMediaElement.prototype.play = () => Promise.resolve();
+      w.HTMLMediaElement.prototype.pause = () => {};
       if (opts && opts.fetch) w.fetch = opts.fetch;
       if (opts && opts.realWs) {
         const Real = w.WebSocket;

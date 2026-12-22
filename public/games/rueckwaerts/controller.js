@@ -71,7 +71,9 @@
   const first = Mic.ios ? 'video' : 'audio', other = first === 'audio' ? 'video' : 'audio';
   const inputs = {};
   [first, other].forEach(kind => { inputs[kind] = Mic.fileInput({ kind, onStart: started, onClip: gotClip, onError: failed }); });
-  const open = (kind) => { Mic.audio(); inputs[kind].value = ''; inputs[kind].click(); };
+  const open = (kind) => { inputs[kind].value = ''; inputs[kind].click(); };
+  // iPhones open the camera for "audio" too (Safari treats accept="audio/*" like video): no second way to offer there
+  const altWay = !(Mic.ios && other === 'audio');
 
   $('rwRec').addEventListener('click', () => {
     if (Mic.recording()) { Mic.stop(); return; }
@@ -146,7 +148,7 @@
     $('rwRec').classList.toggle('live', on); $('rwRec').classList.toggle('got', !on && !!d.done);
     $('rwRec').textContent = on ? '⏹ Fertig' : working ? '⏳ Einen Moment …' : wait ? '👂 Erst zuhören …'
       : live ? recText : (first === 'video' ? '🎥 ' : '🎙️ ') + recText.replace('🎤 ', '') + (first === 'video' ? ' (kurzes Video)' : '');
-    show('rwAlt', rec && !on && !live && !wait && !working);
+    show('rwAlt', altWay && rec && !on && !live && !wait && !working);
     $('rwAlt').textContent = other === 'video' ? 'Klappt nicht? Als kurzes Video aufnehmen' : 'Klappt nicht? Mit der Ton-App aufnehmen';
     show('rwClap', d.phase === 'show' && !!d.canClap);
     show('rwPlay', play); $('rwPlay').disabled = wait;
