@@ -121,7 +121,8 @@
         const list = $('faVoteList'); list.innerHTML = '';
         (d.options || []).filter(o => o.id !== ac.getDeviceId()).forEach(o => {
           const b = document.createElement('button'); b.className = 'modebtn'; b.style.fontSize = '18px'; b.style.padding = '14px';
-          b.textContent = o.name;
+          b.style.display = 'flex'; b.style.alignItems = 'center'; b.style.justifyContent = 'center'; b.style.gap = '10px';
+          b.innerHTML = Faces.html(o.id, 30); b.appendChild(document.createTextNode(o.name));
           b.addEventListener('click', () => { showWait('🗳️ Stimme abgegeben', 'Warte auf die anderen…'); ac.message(AirConsole.SCREEN, { t: 'faVoteFor', target: o.id }); });
           list.appendChild(b);
         });

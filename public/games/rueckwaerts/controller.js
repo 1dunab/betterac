@@ -22,6 +22,7 @@
   #rwClap { font-size:84px !important; padding:34px 12px !important; border-radius:32px; background:rgba(255,255,255,.12); }
   #rwClap:active { background:#ff9f0a; transform:scale(.96); }
   #rwOpts { display:flex; flex-direction:column; gap:8px; width:100%; max-width:440px; }
+  #rwOpts .btn { display:flex; align-items:center; justify-content:center; gap:8px; }
   #rwOpts .btn.sel { background:#ff2d55; }
   #rwNote { color:#ffd60a; min-height:20px; }
 </style>
@@ -134,7 +135,7 @@
     } else if (d.phase === 'recap') { head = '🎬 Die Show'; sub = d.i + ' von ' + d.n + ' · ' + d.curName + (d.word ? ': ' + d.word : ''); nextText = '⏭ Weiter'; }
     else if (d.phase === 'vote') {
       head = '❤️ Wer war am nächsten dran?'; sub = d.options.length ? '' : 'Die anderen stimmen ab.';
-      opts = d.options.map(o => '<button class="btn' + (d.voted === o.i ? ' sel' : '') + '" data-i="' + o.i + '">' + (d.voted === o.i ? '❤️ ' : '') + o.label + '</button>').join('');
+      opts = d.options.map(o => '<button class="btn' + (d.voted === o.i ? ' sel' : '') + '" data-i="' + o.i + '">' + (d.voted === o.i ? '❤️ ' : '') + Faces.html(o.id, 28) + o.label + '</button>').join('');
       nextText = '⏭ Abstimmung beenden';
     }
 

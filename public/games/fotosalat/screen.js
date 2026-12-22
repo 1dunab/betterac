@@ -92,6 +92,15 @@ registerGame({ key: 'fotosalat', screen: function () {
     c.fillText(s, x, y);
   }
 
+  // a name with the player's face in front of it, centred on cx (a face needs no tile of its own colour)
+  function tag(c, id, s, cx, y, px, color, weight, max) {
+    const r = Math.round(px * 0.62), gap = 7, keep = c.textAlign;
+    if (max) fitFont(c, s, max - 2 * r - gap, px); else c.font = FONT(px, weight);
+    const w = c.measureText(s).width, x0 = cx - (w + 2 * r + gap) / 2;
+    drawFace(c, id, x0 + r, y, r);
+    c.fillStyle = color || '#fff'; c.textAlign = 'left'; c.fillText(s, x0 + 2 * r + gap, y); c.textAlign = keep;
+  }
+
   function drawShoot(c, ph, now) {
     const st = game.state, T = {
       pose: ['🕺 Mach eine Pose vor!', 'Die anderen müssen sie gleich nachstellen. Je schräger, desto besser.'],
@@ -112,7 +121,8 @@ registerGame({ key: 'fotosalat', screen: function () {
     st.players.forEach((id, i) => {
       const done = ph.shots[id] !== undefined, x = x0 + i * (tw + 10);
       rr(c, x, 430, tw, 96, 14); c.fillStyle = done ? col(id) : 'rgba(255,255,255,.08)'; c.fill();
-      text(c, done ? '✅' : (Math.floor(now / 500) % 2 ? '📷' : '📸'), x + tw / 2, 462, 30);
+      text(c, done ? '✅' : (Math.floor(now / 500) % 2 ? '📷' : '📸'), x + tw / 2 + 12, 456, 30);
+      drawFace(c, id, x + 26, 456, 17, done ? '#10141a' : false);
       text(c, nm(id), x + tw / 2, 503, 18, done ? '#10141a' : '#fff', 'bold', tw - 12);
     });
   }
@@ -122,10 +132,10 @@ registerGame({ key: 'fotosalat', screen: function () {
     c.textAlign = 'center'; c.textBaseline = 'middle';
     frame(c, tplImg(p.tpl), 40, y, bw, bh);
     if (p.tpl.art !== undefined) { const a = ART[p.tpl.art]; text(c, a.title, 40 + bw / 2, y + bh + 26, 22, '#fff', 'bold', bw); text(c, a.by + ', ' + a.year, 40 + bw / 2, y + bh + 52, 16, 'rgba(255,255,255,.65)', 'normal', bw); }
-    else text(c, 'Pose von ' + nm(p.tpl.by), 40 + bw / 2, y + bh + 30, 22, col(p.tpl.by), 'bold', bw);
+    else tag(c, p.tpl.by, 'Pose von ' + nm(p.tpl.by), 40 + bw / 2, y + bh + 30, 22, col(p.tpl.by), 'bold', bw);
     if (ph.step) {
       frame(c, pic(p.shot), 490, y, bw, bh);
-      text(c, 'nachgestellt von ' + nm(p.by), 490 + bw / 2, y + bh + 30, 24, col(p.by), 'bold', bw);
+      tag(c, p.by, 'nachgestellt von ' + nm(p.by), 490 + bw / 2, y + bh + 30, 24, col(p.by), 'bold', bw);
       if (game.cfg.wertung) text(c, '❤️ ' + p.hearts.length, 490 + bw / 2, y + bh + 62, 22);
     } else {
       mat(c, 490, y, bw, bh);
@@ -147,7 +157,7 @@ registerGame({ key: 'fotosalat', screen: function () {
     ph.items.forEach((it, i) => {
       const x = 20 + (i % cols) * (cw + 12), y = 126 + Math.floor(i / cols) * (ch + 12);
       frame(c, pic(it.ref), x, y, cw, ch - 30);
-      text(c, nm(it.id) + (votes[it.id] ? '  ' + '❤️'.repeat(Math.min(8, votes[it.id])) : ''), x + cw / 2, y + ch - 13, 18, col(it.id), 'bold', cw);
+      tag(c, it.id, nm(it.id) + (votes[it.id] ? '  ' + '❤️'.repeat(Math.min(8, votes[it.id])) : ''), x + cw / 2, y + ch - 13, 18, col(it.id), 'bold', cw);
     });
   }
 
@@ -159,10 +169,11 @@ registerGame({ key: 'fotosalat', screen: function () {
       text(c, '🔍 Was ist das? Ruft es laut!', W / 2, 62, 28);
       rr(c, x, y + h + 14, w, 12, 6); c.fillStyle = 'rgba(255,255,255,.12)'; c.fill();
       rr(c, x, y + h + 14, Math.max(12, w * (1 - p)), 12, 6); c.fillStyle = p > 0.66 ? '#ff6b5e' : '#ffd60a'; c.fill();
-      text(c, 'Foto von ' + nm(it.id) + ' · ' + nm(it.id) + ' tippt am Handy an, wer es zuerst hatte', W / 2, y + h + 52, 17, 'rgba(255,255,255,.7)', 'normal', W - 60);
+      tag(c, it.id, 'Foto von ' + nm(it.id) + ' · ' + nm(it.id) + ' tippt am Handy an, wer es zuerst hatte', W / 2, y + h + 52, 17, 'rgba(255,255,255,.7)', 'normal', W - 60);
     } else {
-      text(c, ph.solved.by ? '✅ ' + nm(ph.solved.by) + ' hat\'s erkannt!' : '🤷 Niemand hat\'s erkannt', W / 2, 62, 30, ph.solved.by ? col(ph.solved.by) : '#fff');
-      text(c, 'Foto von ' + nm(it.id), W / 2, y + h + 34, 20, col(it.id));
+      if (ph.solved.by) tag(c, ph.solved.by, '✅ ' + nm(ph.solved.by) + ' hat\'s erkannt!', W / 2, 62, 30, col(ph.solved.by), 'bold', W - 200);
+      else text(c, '🤷 Niemand hat\'s erkannt', W / 2, 62, 30, '#fff');
+      tag(c, it.id, 'Foto von ' + nm(it.id), W / 2, y + h + 34, 20, col(it.id), 'bold');
     }
     text(c, ph.i + 1 + ' / ' + ph.items.length, W - 60, 62, 18, 'rgba(255,255,255,.6)', 'normal');
   }
@@ -182,7 +193,7 @@ registerGame({ key: 'fotosalat', screen: function () {
     c.textAlign = 'center'; c.textBaseline = 'middle';
     if (ph.step === 2) { drawPodium(c, ph, now); return; }
     const it = ph.items[ph.i], y = 100;
-    if (ph.step === 0) text(c, '🙂 Lächelt ' + nm(it.id) + '?', W / 2, 70, 34, col(it.id), 'bold', W - 520);
+    if (ph.step === 0) tag(c, it.id, '🙂 Lächelt ' + nm(it.id) + '?', W / 2, 70, 34, col(it.id), 'bold', W - 520);
     else text(c, it.ok ? '🙂 Erkannt!' : '😐 Nicht erkannt', W / 2, 70, 38, it.ok ? '#30d158' : '#ff6b5e');
     frame(c, pic(it.poker), 30, y + 60, 210, 280, '–');
     text(c, it.poker !== undefined ? '😐 Pokerface' : 'kein Pokerface', 135, y + 362, 18, 'rgba(255,255,255,.7)', 'normal');
@@ -204,14 +215,14 @@ registerGame({ key: 'fotosalat', screen: function () {
   }
   function winnerRow(c, list, one, cap) {
     const k = list.length, s = Math.min(300, (W - 60) / k - 20), x0 = (W - k * (s + 20) + 20) / 2;
-    list.forEach((it, i) => { const x = x0 + i * (s + 20); one(it, x, 112, s); text(c, cap(it), x + s / 2, 112 + s + 24, 22, col(it.id), 'bold', s + 10); });
+    list.forEach((it, i) => { const x = x0 + i * (s + 20); one(it, x, 112, s); tag(c, it.id, cap(it), x + s / 2, 112 + s + 24, 22, col(it.id), 'bold', s + 10); });
   }
   function tallyRow(c, list, hi, line) {
     const n = list.length, tw = Math.min(150, (W - 40) / Math.max(1, n) - 10), x0 = (W - n * (tw + 10) + 10) / 2;
     list.forEach((it, i) => {
       const x = x0 + i * (tw + 10), on = hi(it);
       rr(c, x, 470, tw, 74, 14); c.fillStyle = on ? col(it.id) : 'rgba(255,255,255,.08)'; c.fill();
-      text(c, nm(it.id), x + tw / 2, 492, 18, on ? '#10141a' : '#fff', 'bold', tw - 12);
+      tag(c, it.id, nm(it.id), x + tw / 2, 492, 16, on ? '#10141a' : '#fff', 'bold', tw - 12);
       text(c, line(it), x + tw / 2, 522, 18, on ? '#10141a' : 'rgba(255,255,255,.7)', 'bold', tw - 12);
     });
   }
@@ -243,7 +254,7 @@ registerGame({ key: 'fotosalat', screen: function () {
     ph.items.forEach((it, i) => {
       const x = 20 + (i % cols) * (cw + 12), y = 108 + Math.floor(i / cols) * (ch + 12);
       frame(c, pic(it.ref), x, y, cw, ch - 30);
-      text(c, nm(it.id), x + cw / 2, y + ch - 13, 18, col(it.id), 'bold', cw);
+      tag(c, it.id, nm(it.id), x + cw / 2, y + ch - 13, 18, col(it.id), 'bold', cw);
     });
     const vs = game.state.players.filter(p => ph.items.some(it => it.id !== p)), k = vs.filter(p => ph.votes[p] !== undefined).length;
     timeBar(c, 260, 516, 440, (ph.until - now) / R.MOUTH_VOTE_MS);
@@ -258,7 +269,7 @@ registerGame({ key: 'fotosalat', screen: function () {
     if (game.cfg.wertung) {
       const best = Math.max(0, ...st.players.map(id => st.score[id] || 0));
       st.players.slice().sort((a, b) => (st.score[b] || 0) - (st.score[a] || 0)).slice(0, 6).forEach((id, i) => {
-        text(c, (best > 0 && st.score[id] === best ? '🏆 ' : '') + nm(id) + ' · ' + (st.score[id] || 0) + (st.score[id] === 1 ? ' Punkt' : ' Punkte'), W / 2, y + i * 34, 24, col(id));
+        tag(c, id, (best > 0 && st.score[id] === best ? '🏆 ' : '') + nm(id) + ' · ' + (st.score[id] || 0) + (st.score[id] === 1 ? ' Punkt' : ' Punkte'), W / 2, y + i * 34, 24, col(id), 'bold', W - 100);
       });
       y += Math.min(6, st.players.length) * 34 + 10;
     }

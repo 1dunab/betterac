@@ -45,7 +45,8 @@
           const e = ch[i];
           if (e.type === 'drawing') { o.strokeStyle = '#ccc'; o.lineWidth = 2; rr(o, x, y, cw, cw, 10); o.stroke(); drawStrokesOn(o, e.strokes, x + 2, y + 2, cw - 4, cw - 4); }
           else { o.fillStyle = i === 0 ? '#fff6d6' : '#eef'; rr(o, x, y, cw, cw, 12); o.fill(); o.strokeStyle = i === 0 ? '#e0b400' : '#bbc'; o.lineWidth = 2; rr(o, x, y, cw, cw, 12); o.stroke(); o.fillStyle = '#111'; o.textAlign = 'center'; o.textBaseline = 'middle'; o.font = 'bold ' + fitFont(o, e.word, cw - 16, 26) + 'px system-ui,sans-serif'; o.fillText(e.word, x + cw / 2, y + cw / 2); }
-          o.fillStyle = '#555'; o.font = '14px system-ui,sans-serif'; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillText(capFor(e, i), x + cw / 2, y + cw + capH / 2);
+          o.fillStyle = '#555'; o.font = '14px system-ui,sans-serif'; o.textAlign = 'center'; o.textBaseline = 'middle';
+          { const cap = capFor(e, i), dx = e.by === null ? 0 : 11; o.fillText(cap, x + cw / 2 + dx, y + cw + capH / 2); if (e.by !== null) drawFace(o, e.by, x + cw / 2 + dx - o.measureText(cap).width / 2 - 11, y + cw + capH / 2, 9); }
           if (i < n - 1) { o.fillStyle = '#999'; o.font = 'bold 22px system-ui,sans-serif'; o.fillText('→', x + cw + gap / 2, y + cw / 2); }
           x += cw + gap;
         }
@@ -57,8 +58,9 @@
       const totalW = order.length * 120; let x = cv.width / 2 - totalW / 2 + 60;
       order.forEach(id => {
         const done = doneFn(id);
-        ctx.fillStyle = players[id] ? players[id].color : '#888'; ctx.globalAlpha = done ? 1 : 0.4; ctx.beginPath(); ctx.arc(x, yPos, 22, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 16px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(done ? '✓' : '…', x, yPos);
+        ctx.globalAlpha = done ? 1 : 0.4; drawFace(ctx, id, x, yPos, 22); ctx.globalAlpha = 1;
+        ctx.fillStyle = done ? '#30d158' : '#555'; ctx.beginPath(); ctx.arc(x + 17, yPos + 17, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 14px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(done ? '✓' : '…', x + 17, yPos + 17);
         ctx.fillStyle = '#bbb'; ctx.font = '13px system-ui,sans-serif'; ctx.fillText(shortName(id), x, yPos + 36); x += 120;
       });
     }
@@ -122,7 +124,9 @@
             if (shown) {
               if (e.type === 'drawing') { ctx.save(); ctx.strokeStyle = '#444'; ctx.lineWidth = 2; rr(ctx, x, y, cw, cw, 10); ctx.stroke(); ctx.restore(); drawStrokesOn(ctx, e.strokes, x + 2, y + 2, cw - 4, cw - 4); }
               else { ctx.fillStyle = '#1a1a2e'; rr(ctx, x, y, cw, cw, 12); ctx.fill(); ctx.strokeStyle = i === 0 ? '#ffd60a' : '#555'; ctx.lineWidth = 2; rr(ctx, x, y, cw, cw, 12); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold ' + fitFont(ctx, e.word, cw - 16, 26) + 'px system-ui,sans-serif'; ctx.fillText(e.word, x + cw / 2, y + cw / 2); }
-              ctx.fillStyle = e.by === null ? '#ffd60a' : (players[e.by] ? players[e.by].color : '#aaa'); ctx.font = '14px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(capFor(e, i), x + cw / 2, capY);
+              ctx.fillStyle = e.by === null ? '#ffd60a' : (players[e.by] ? players[e.by].color : '#aaa'); ctx.font = '14px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+              const cap = capFor(e, i), dx = e.by === null ? 0 : 11; ctx.fillText(cap, x + cw / 2 + dx, capY);
+              if (e.by !== null) drawFace(ctx, e.by, x + cw / 2 + dx - ctx.measureText(cap).width / 2 - 11, capY, 9);
             } else { ctx.fillStyle = '#15151f'; rr(ctx, x, y, cw, cw, 10); ctx.fill(); }
             if (i < n - 1) { ctx.fillStyle = i < shownN - 1 ? '#888' : '#333'; ctx.font = 'bold 22px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('→', x + cw + gap / 2, y + cw / 2); }
             x += cw + gap;

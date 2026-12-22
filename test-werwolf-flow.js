@@ -201,6 +201,16 @@ const phones = LABELS.map((l) => {
     await until(() => living().every(i => byId[i].last('wwBallot')), 3000, 'wwBallot');
     check(phones.every(p => { const b = p.last('wwBallot'); return b.runoff === false && b.options.length === 7 && b.secs > 0; }), 'alle bekommen den Stimmzettel (7 Optionen, Countdown)');
     const L = living(), A = L[0], B = L[1];
+    { // Handy: jeder Stimmzettel-Knopf trägt das Gesicht (.pf-<id>), der Text bleibt der Name
+      await sleep(30);
+      const doc = phones[0].dom.window.document;
+      const btns = [...doc.querySelectorAll('#v-werwolf [data-a="vote"][data-id]')].filter(b => b.getAttribute('data-id') !== '');
+      check(btns.length === 7 && btns.every(b => b.querySelector('.pf.pf-' + b.getAttribute('data-id')) && NAMES.includes(b.textContent.trim())), 'Stimmzettel: jeder Knopf hat sein Gesicht, Text bleibt der Name');
+      // TV: Dorf malt die Gesichter aller Spieler (Schilder)
+      const drawn = new Set(), orig = w.drawFace; w.drawFace = function (c, id) { drawn.add(id); return orig.apply(w, arguments); };
+      await sleep(120); w.drawFace = orig;
+      check(L.every(i => drawn.has(i)), 'TV malt die Gesichter aller Spieler im Dorf');
+    }
     byId[L[6]].send({ t: 'wwVote', target: 999 }); await sleep(20);
     check(!(L[6] in dbg().ballots), 'ungültiges Stimmziel wird ignoriert');
     voteAll({ [L[0]]: A, [L[1]]: A, [L[2]]: A, [L[3]]: B, [L[4]]: B, [L[5]]: B, [L[6]]: null });

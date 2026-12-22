@@ -56,7 +56,7 @@ registerGame({ key: 'rueckwaerts', screen: function () {
     const v = game.view(id, ms()), m = Object.assign({}, v, { t: 'rwState', host: id === hostId() });
     if (v.cur !== undefined) m.curName = nm(v.cur);
     if (v.next) { m.nextNames = v.next.map(nm); m.soon = v.next[0] === id; }
-    if (v.options) m.options = v.options.map(o => ({ i: o.i, label: nm(o.id) + (o.word ? ' · ' + o.word : '') }));
+    if (v.options) m.options = v.options.map(o => ({ i: o.i, id: o.id, label: nm(o.id) + (o.word ? ' · ' + o.word : '') }));
     if (v.by !== undefined) m.byName = nm(v.by);
     if (v.turn) m.turnName = nm(v.turn);
     ac.message(id, m);
@@ -86,6 +86,14 @@ registerGame({ key: 'rueckwaerts', screen: function () {
     if (max) fitFont(c, s, max, px); else c.font = FONT(px, weight);
     c.fillText(s, x, y);
   }
+  // a name with the player's face in front of it, centred on cx
+  function tag(c, id, s, cx, y, px, color, weight, max) {
+    const r = Math.round(px * 0.62), gap = 7, keep = c.textAlign;
+    if (max) fitFont(c, s, max - 2 * r - gap, px); else c.font = FONT(px, weight);
+    const w = c.measureText(s).width, x0 = cx - (w + 2 * r + gap) / 2;
+    drawFace(c, id, x0 + r, y, r);
+    c.fillStyle = color || '#fff'; c.textAlign = 'left'; c.fillText(s, x0 + 2 * r + gap, y); c.textAlign = keep;
+  }
   // a recording as bars. `rev` draws it right to left; `p` (0..1) is how far the TV has played it
   function wave(c, ref, rev, x, y, w, h, color, p) {
     const cl = clips[ref];
@@ -107,7 +115,7 @@ registerGame({ key: 'rueckwaerts', screen: function () {
   function drawTurn(c, ph, now) {
     const who = nm(ph.id), color = col(ph.id), play = game.playing(now), busy = game.state.phase.kind !== 'say' && game.busy(now);
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    text(c, '🎤 ' + who + ' ist dran', W / 2, 96, 34, color);
+    tag(c, ph.id, '🎤 ' + who + ' ist dran', W / 2, 96, 34, color);
     if (ph.kind === 'say') {
       if (ph.word) { text(c, 'Sag ins Handy:', W / 2, 190, 24, 'rgba(255,255,255,.7)', 'normal'); text(c, ph.word, W / 2, 290, 110, '#fff', 'bold', W - 80); }
       else { text(c, 'Sag ein Wort oder einen kurzen Satz', W / 2, 250, 44, '#fff', 'bold', W - 80); text(c, 'Was du willst. Sprich es deutlich ins Handy.', W / 2, 310, 22, 'rgba(255,255,255,.7)', 'normal'); }
@@ -135,7 +143,8 @@ registerGame({ key: 'rueckwaerts', screen: function () {
       const done = !!ph.clips[id], on = ph.turn === id, x = x0 + i * (tw + 10);
       rr(c, x, y, tw, 84, 14); c.fillStyle = done ? col(id) : 'rgba(255,255,255,.08)'; c.fill();
       if (on) { c.strokeStyle = '#ffd60a'; c.lineWidth = 4; c.stroke(); }
-      text(c, done ? '✅' : on || ph.turn === null ? (Math.floor(now / 400) % 2 ? '🎤' : '🎙️') : '⏳', x + tw / 2, y + 30, 28);
+      text(c, done ? '✅' : on || ph.turn === null ? (Math.floor(now / 400) % 2 ? '🎤' : '🎙️') : '⏳', x + tw / 2 + 12, y + 26, 28);
+      drawFace(c, id, x + 26, y + 26, 16, done ? '#10141a' : undefined);
       text(c, nm(id), x + tw / 2, y + 64, 17, done ? '#10141a' : '#fff', 'bold', tw - 12);
     });
   }
@@ -145,7 +154,7 @@ registerGame({ key: 'rueckwaerts', screen: function () {
     text(c, 'Wort ' + ph.round + ' von ' + game.cfg.anzahl, W - 18, 30, 15, 'rgba(255,255,255,.55)', 'normal');
     c.textAlign = 'center';
     if (ph.kind === 'say') {
-      text(c, '🎤 ' + who + ' spricht vor', W / 2, 96, 34, color);
+      tag(c, ph.id, '🎤 ' + who + ' spricht vor', W / 2, 96, 34, color);
       if (ph.word) { text(c, 'Sag ins Handy:', W / 2, 190, 24, 'rgba(255,255,255,.7)', 'normal'); text(c, ph.word, W / 2, 290, 110, '#fff', 'bold', W - 80); }
       else { text(c, 'Sag ein Wort oder einen kurzen Satz', W / 2, 250, 44, '#fff', 'bold', W - 80); }
       text(c, 'Gleich sprechen es alle rückwärts nach.', W / 2, 400, 22, 'rgba(255,255,255,.7)', 'normal');
@@ -156,7 +165,8 @@ registerGame({ key: 'rueckwaerts', screen: function () {
       wave(c, ph.a, back, 80, 240, W - 160, 170, back ? '#ffd60a' : color, back ? pr : pv);
       if (back && ph.word) text(c, '„' + backwards(ph.word) + '“', W / 2, 462, 44, '#ffd60a', 'bold', W - 80);
     } else if (ph.kind === 'rec') {
-      text(c, ph.turn === null ? '🎤 Alle sprechen das Rückwärts-Wort nach!' : '🎤 ' + nm(ph.turn) + ' spricht nach', W / 2, 100, 36, ph.turn === null ? '#fff' : col(ph.turn), 'bold', W - 60);
+      if (ph.turn === null) text(c, '🎤 Alle sprechen das Rückwärts-Wort nach!', W / 2, 100, 36, '#fff', 'bold', W - 60);
+      else tag(c, ph.turn, '🎤 ' + nm(ph.turn) + ' spricht nach', W / 2, 100, 36, col(ph.turn), 'bold', W - 60);
       if (ph.word) text(c, '„' + backwards(ph.word) + '“', W / 2, 190, 60, '#ffd60a', 'bold', W - 80);
       text(c, ph.turn === null ? 'Jeder ins eigene Handy. Geht ruhig ein Stück auseinander.' : 'Einer nach dem anderen. Aufgelöst wird erst in der Show.', W / 2, 252, 20, 'rgba(255,255,255,.7)', 'normal', W - 60);
       const left = Math.max(0, Math.ceil((ph.until - now) / 1000));
@@ -164,7 +174,7 @@ registerGame({ key: 'rueckwaerts', screen: function () {
       tiles(c, ph, now, 420);
     } else if (ph.kind === 'show') {
       const it = ph.items[ph.i], others = Math.max(1, game.state.players.filter(p => p !== it.id).length);
-      text(c, '🔊 ' + nm(it.id), W / 2, 100, 46, col(it.id), 'bold', W - 200);
+      tag(c, it.id, '🔊 ' + nm(it.id), W / 2, 100, 46, col(it.id), 'bold', W - 200);
       text(c, ph.i + 1 + ' von ' + ph.items.length + (ph.word ? ' · gesucht: ' + ph.word : ''), W / 2, 150, 18, 'rgba(255,255,255,.6)', 'normal', W - 80);
       wave(c, it.ref, true, 80, 190, W - 160, 160, '#ffd60a', played('ergebnis', now));
       // the applause meter: full when everybody else has clapped about half of what counts
@@ -181,13 +191,15 @@ registerGame({ key: 'rueckwaerts', screen: function () {
       const rows = ph.items.slice().sort((a, b) => b.total - a.total), top = Math.max(1, rows[0].total);
       const t = now - ph.at, cues = game.cues(), q = game.cue(now), last = cues.filter(x => t >= x.at).pop() || null;
       const encore = cues.length > 0 && t < cues[cues.length - 1].at + cues[cues.length - 1].dur;
-      text(c, q ? '🔁 Nochmal: ' + nm(q.by) : encore ? '🔁 Nochmal alle Versuche …' : 'Applaus für „' + (ph.word || 'das Wort von ' + who) + '“', W / 2, 96, 30, q ? col(q.by) : '#fff', 'bold', W - 80);
+      if (q) tag(c, q.by, '🔁 Nochmal: ' + nm(q.by), W / 2, 96, 30, col(q.by), 'bold', W - 80);
+      else text(c, encore ? '🔁 Nochmal alle Versuche …' : 'Applaus für „' + (ph.word || 'das Wort von ' + who) + '“', W / 2, 96, 30, '#fff', 'bold', W - 80);
       if (last) wave(c, last.ref, true, 180, 130, 600, 90, '#ffd60a', q ? (t - q.at) / q.dur : 1);
       else { rr(c, 180, 130, 600, 90, 14); c.fillStyle = 'rgba(255,255,255,.05)'; c.fill(); }
       const lh = Math.min(48, 300 / rows.length);
       rows.slice(0, 8).forEach((it, i) => {
         const y = 256 + i * lh, w = 380 * it.total / top, on = !!q && q.by === it.id;
         if (on) { rr(c, 60, y - lh * 0.46, W - 120, lh * 0.92, 10); c.fillStyle = 'rgba(255,214,10,.16)'; c.fill(); }
+        drawFace(c, it.id, 40, y, Math.min(16, lh * 0.4));
         c.textAlign = 'right'; text(c, (on ? '🔊 ' : '') + (it.total && it.total === rows[0].total ? '👑 ' : '') + nm(it.id), 330, y, Math.min(24, lh * 0.55), col(it.id), 'bold', 280);
         rr(c, 346, y - lh * 0.3, Math.max(8, w), lh * 0.6, 8); c.fillStyle = col(it.id); c.fill();
         c.textAlign = 'left'; text(c, '👏 ' + it.total, 356 + Math.max(8, w), y, Math.min(22, lh * 0.5));
@@ -200,7 +212,7 @@ registerGame({ key: 'rueckwaerts', screen: function () {
     const r = game.state.results[ph.i];
     c.textAlign = 'center'; c.textBaseline = 'middle';
     text(c, '🎬 Die Show · ' + (ph.i + 1) + ' von ' + game.state.results.length, W / 2, 96, 26, 'rgba(255,255,255,.75)');
-    text(c, nm(r.id) + (r.word ? ': ' + r.word : ''), W / 2, 160, 48, col(r.id), 'bold', W - 80);
+    tag(c, r.id, nm(r.id) + (r.word ? ': ' + r.word : ''), W / 2, 160, 48, col(r.id), 'bold', W - 80);
     wave(c, r.a, false, 80, 220, W - 160, 130, col(r.id), played('original', now));
     wave(c, r.b, true, 80, 364, W - 160, 130, '#ffd60a', played('ergebnis', now));
     c.textAlign = 'left'; text(c, 'Original', 92, 234, 14, 'rgba(255,255,255,.6)', 'normal'); text(c, 'Rückwärts nachgesprochen und umgedreht', 92, 378, 14, 'rgba(255,255,255,.6)', 'normal');
@@ -216,7 +228,7 @@ registerGame({ key: 'rueckwaerts', screen: function () {
       ? st.players.slice().sort((a, b) => (st.score[b] || 0) - (st.score[a] || 0)).map(id => ({ id, s: (game.winners().includes(id) ? '🏆 ' : '') + nm(id) + ' · ' + (st.score[id] || 0) + (game.cfg.modus === 'alle' ? ' 👏' : st.score[id] === 1 ? ' Stimme' : ' Stimmen') }))
       : st.results.map((r, i) => ({ id: r.id, s: nm(r.id) + (r.word ? ' · ' + r.word : '') + (votes[i] ? '  ' + '❤️'.repeat(Math.min(8, votes[i])) : '') }));
     const lh = Math.min(38, 330 / Math.max(1, rows.length));
-    rows.slice(0, 12).forEach((r, i) => text(c, r.s, W / 2, 220 + i * lh, Math.min(26, lh * 0.75), col(r.id), 'bold', W - 120));
+    rows.slice(0, 12).forEach((r, i) => tag(c, r.id, r.s, W / 2, 220 + i * lh, Math.min(26, lh * 0.75), col(r.id), 'bold', W - 120));
   }
 
   function draw(now) {

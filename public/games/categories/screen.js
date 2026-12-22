@@ -122,8 +122,7 @@
           // Kopfzeile: Spielernamen
           ids.forEach((id, i) => {
             const x = x0 + i * colW + colW / 2;
-            ctx.fillStyle = players[id] ? players[id].color : '#888';
-            ctx.beginPath(); ctx.arc(x - 0, 84, 8, 0, Math.PI * 2); ctx.fill();
+            drawFace(ctx, id, x, 80, 16, false);
             ctx.fillStyle = '#eee'; fitFont(ctx, shortName(id), colW - 14, 17);
             ctx.fillText(shortName(id), x, 110);
           });
@@ -165,10 +164,9 @@
           ctx.font = 'bold 24px system-ui,sans-serif';
           board.forEach((id, i) => {
             const y = 210 + i * 46;
-            ctx.fillStyle = players[id] ? players[id].color : '#888';
-            ctx.beginPath(); ctx.arc(cv.width / 2 - 160, y, 12, 0, Math.PI * 2); ctx.fill();
+            drawFace(ctx, id, cv.width / 2 - 160, y, 18, i === 0 ? '#ffd60a' : false);
             ctx.textAlign = 'left'; ctx.fillStyle = '#eee';
-            ctx.fillText((i + 1) + '. ' + shortName(id), cv.width / 2 - 135, y);
+            ctx.fillText((i + 1) + '. ' + shortName(id), cv.width / 2 - 130, y);
             ctx.textAlign = 'right'; ctx.fillStyle = '#fff';
             ctx.fillText((totals[id] || 0) + ' Punkte', cv.width / 2 + 170, y);
             ctx.textAlign = 'center';
