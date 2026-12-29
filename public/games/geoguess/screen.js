@@ -81,7 +81,7 @@
           ctx.fillStyle = '#ffd60a'; ctx.font = 'bold 40px system-ui,sans-serif'; ctx.fillText('🏆 Endstand', cv.width / 2, 64);
           const rank = order.slice().sort((a, b) => (scores[b] || 0) - (scores[a] || 0));
           ctx.font = 'bold 26px system-ui,sans-serif';
-          rank.forEach((id, i) => { const y = 130 + i * 42; ctx.textAlign = 'left'; ctx.fillStyle = players[id] ? players[id].color : '#888'; ctx.beginPath(); ctx.arc(cv.width / 2 - 170, y, 12, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#eee'; ctx.fillText((i + 1) + '. ' + nameOf(id), cv.width / 2 - 150, y); ctx.textAlign = 'right'; ctx.fillStyle = '#bbb'; ctx.fillText((scores[id] || 0) + ' Pkt', cv.width / 2 + 190, y); });
+          rank.forEach((id, i) => { const y = 130 + i * 42; ctx.textAlign = 'left'; drawFace(ctx, id, cv.width / 2 - 170, y, 17, i === 0 ? '#ffd60a' : false); ctx.fillStyle = '#eee'; ctx.fillText((i + 1) + '. ' + nameOf(id), cv.width / 2 - 142, y); ctx.textAlign = 'right'; ctx.fillStyle = '#bbb'; ctx.fillText((scores[id] || 0) + ' Pkt', cv.width / 2 + 190, y); });
           ctx.textAlign = 'center'; ctx.fillStyle = '#777'; ctx.font = '16px system-ui,sans-serif'; ctx.fillText('Host bricht ab für neue Runde', cv.width / 2, cv.height - 36);
           return;
         }
@@ -99,16 +99,16 @@
         if (phase === 'guess') {
           const secs = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
           ctx.textAlign = 'right'; ctx.fillStyle = secs <= 5 ? '#ff453a' : '#fff'; ctx.font = 'bold 24px system-ui,sans-serif'; ctx.fillText(secs + 's', cv.width - 20, 64);
-          ctx.textAlign = 'left'; let cx = 20; order.forEach(id => { ctx.globalAlpha = pins[id] ? 1 : 0.35; ctx.fillStyle = players[id] ? players[id].color : '#888'; ctx.beginPath(); ctx.arc(cx + 8, 64, 8, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; cx += 22; });
+          ctx.textAlign = 'left'; let cx = 20; order.forEach(id => { ctx.globalAlpha = pins[id] ? 1 : 0.35; drawFace(ctx, id, cx + 11, 68, 11, false); ctx.globalAlpha = 1; cx += 28; });
         } else {
           const tp = project(t.x, t.y, R);
-          order.forEach(id => { const p = pins[id]; if (!p) return; const pp = project(p.lng, p.lat, R); ctx.strokeStyle = players[id] ? players[id].color : '#888'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(pp[0], pp[1]); ctx.lineTo(tp[0], tp[1]); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = players[id] ? players[id].color : '#888'; ctx.beginPath(); ctx.arc(pp[0], pp[1], 6, 0, Math.PI * 2); ctx.fill(); });
+          order.forEach(id => { const p = pins[id]; if (!p) return; const pp = project(p.lng, p.lat, R); ctx.strokeStyle = players[id] ? players[id].color : '#888'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(pp[0], pp[1]); ctx.lineTo(tp[0], tp[1]); ctx.stroke(); ctx.setLineDash([]); drawFace(ctx, id, pp[0], pp[1], 13, players[id] ? players[id].color : '#888'); });
           ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ff453a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(tp[0], tp[1], 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#ff453a'; ctx.beginPath(); ctx.arc(tp[0], tp[1], 3, 0, Math.PI * 2); ctx.fill();
           const secs = Math.max(0, Math.ceil((revealAt - performance.now()) / 1000));
           ctx.textAlign = 'right'; ctx.fillStyle = '#888'; ctx.font = '15px system-ui,sans-serif'; ctx.fillText('Nächste Runde in ' + secs + 's', cv.width - 20, 64);
           const rank = order.slice().sort((a, b) => (scores[b] || 0) - (scores[a] || 0));
           ctx.textAlign = 'left'; ctx.font = '15px system-ui,sans-serif'; ctx.textBaseline = 'bottom';
-          rank.slice(0, 6).forEach((id, i) => { ctx.fillStyle = players[id] ? players[id].color : '#888'; ctx.fillText(shortName(id) + ': ' + (scores[id] || 0), 20 + (i % 3) * 150, cv.height - 14 - Math.floor(i / 3) * 20); });
+          rank.slice(0, 6).forEach((id, i) => { const bx = 20 + (i % 3) * 170, by = cv.height - 14 - Math.floor(i / 3) * 26; drawFace(ctx, id, bx + 10, by - 8, 10, false); ctx.fillStyle = players[id] ? players[id].color : '#888'; ctx.fillText(shortName(id) + ': ' + (scores[id] || 0), bx + 26, by); });
         }
       }
     };

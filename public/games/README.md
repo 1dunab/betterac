@@ -104,26 +104,46 @@ There is **no separate tick loop** — do your simulation inside `render()` usin
 | `rr(ctx, x, y, w, h, r)` | rounded-rect path helper |
 | `fitFont(ctx, text, maxWidth, startPx)` | shrink font until text fits |
 | `drawStrokesOn(ctx, strokes, x, y, w, h)` | render normalized drawing strokes |
-| `drawFace(ctx, id, x, y, r, ring)` | the player's selfie as a circle, or their colour with their initial if they took none — see below |
-| `Faces.has(id)` | whether that player has a selfie that can be drawn (to choose between a face and your own art) |
+| `drawFace(ctx, id, x, y, r, ring)` | the player's profile picture as a circle, or their colour with their initial if they have none — see below |
+| `Faces.html(id, px, o)` | the same as an HTML `<span>` for DOM lists, also on the phone — see below |
+| `Faces.has(id)` | whether that player has a picture that can be drawn (to choose between a face and your own art) |
 | `sfx(name)`, `sfx.ambient(name)` | sound engine — see the palette below |
 | `GAME_META` | all registered metadata (rarely needed) |
 
 ### Selfie avatars (`core/faces.js`)
 
-Players can take a selfie in the phone's lobby. Wherever your game shows a player as a round
+Players can give themselves a profile picture in the phone's lobby: a selfie, or a picture
+from the gallery that they crop to a circle. Wherever your game shows a player as a round
 thing — a figure's head, a token, a scoreboard chip — call `drawFace(ctx, id, x, y, r)`
-instead of filling a circle with `players[id].color`: with a selfie it draws the picture with
+instead of filling a circle with `players[id].color`: with a picture it draws it with
 a ring in the player's colour, without one the colour with the initial, so you never have to
 ask. `ring` is the ring's colour (`'#ffd60a'` for a winner), `false` leaves it out. If your
 own art is nicer than an initial (Münzjagd gives faceless heads two eyes), branch on
 `Faces.has(id)`. The pictures are 160 px squares, so they hold up to a radius of about 80.
 
-How it gets there: the phone crops the photo to a square (`Snap`, front camera), keeps it in
-`localStorage` and sends `shellFace { url }` (a JPEG data URL, about 8 KB; `null` removes
-it). The shell accepts it at any time, also in the middle of your game, keeps it in
-`players[id].face` and in the lobby snapshot, and forgets it when the player leaves. Dev
-pages load `core/faces.js` too and can paint stand-ins with `Faces.set(id, Faces.demo(k))`.
+**In HTML** (TV overlays, and above all the phone): `Faces.html(id, px, o)` returns a round
+`<span class="pf pf-<id>">` of `px` diameter: the picture, or the colour with the initial.
+Put it in front of a name in a list, on a vote button, next to a score. The span has no text
+(the initial comes from CSS), so `button.textContent` stays the name. It needs no redraw:
+when a picture arrives or changes later, a style rule puts it on every span of that player.
+`o` is optional: `{ name, color }` if you know them better than Faces does (the phone only
+knows the named players of the shell), `ring: true` for a border in the player's colour or
+`ring: '#ffd60a'`. Names and colours are escaped.
+
+**On the phone** `core/faces.js` is loaded as well. The screen sends every phone the pictures
+(`shell faces`, see docs/LOBBY.md) plus everybody's name and colour, so `Faces.html(id, px)`
+and `drawFace(ctx, id, x, y, r)` work in controllers with the same player ids as on the TV.
+A canvas controller that wants to redraw when a picture arrives can define `onFaces()` in its
+controller object; HTML needs nothing. Use faces where players pick or see each other: vote
+buttons ("who is the spy?"), player lists, results. Keep them small (24–40 px) so a list of
+ten still fits.
+
+How it gets there: the phone takes a photo (`Snap`, the front camera or the gallery), lets the
+player crop it (`core/facecrop.js`), keeps the 160 px JPEG in `localStorage` and sends
+`shellFace { url }` (a JPEG data URL, about 8 KB; `null` removes it). The shell accepts it at
+any time, also in the middle of your game, keeps it in `players[id].face` and in the lobby
+snapshot, hands it to the phones and forgets it when the player leaves. Dev pages load
+`core/faces.js` too and can paint stand-ins with `Faces.set(id, Faces.demo(k))`.
 
 ### Sound palette (`core/sfx.js`)
 

@@ -128,15 +128,14 @@
         ctx.font = 'bold 18px system-ui,sans-serif';
         ids.forEach((id, i) => {
           const y = BOARD.y + 20 + i * 38;
-          ctx.fillStyle = players[id] ? players[id].color : '#888';
-          ctx.beginPath(); ctx.arc(lx, y, 10, 0, Math.PI * 2); ctx.fill();
+          drawFace(ctx, id, lx, y, 14);
           ctx.textAlign = 'left'; ctx.fillStyle = '#eee';
           let suffix = '';
           if (phase === 'reveal') suffix = confirmed.has(id) ? ' ✅' : ' ⏳';
           else if (phase === 'draw' && id === currentId()) suffix = ' ◀ malt';
           else if (phase === 'vote') suffix = votes.has(id) ? ' 🗳️' : ' ⏳';
           else if (phase === 'result') suffix = '  ' + (result.count.get(id) || 0) + ' ⨯';
-          ctx.fillText(shortName(id) + suffix, lx + 18, y);
+          ctx.fillText(shortName(id) + suffix, lx + 24, y);
           ctx.textAlign = 'center';
         });
 
@@ -146,6 +145,7 @@
         if (phase === 'vote') ctx.fillText('🗳️ Wer ist der Fake Artist? Stimmt auf dem Handy ab — ' + votes.size + ' / ' + ids.length, cv.width / 2, cv.height - 34);
         if (phase === 'result') {
           ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(0, cv.height / 2 - 92, cv.width, 184);
+          drawFace(ctx, fake, cv.width / 2, cv.height / 2 - 100, 34, '#ffd60a');     // the fake artist, on the edge of the banner
           ctx.fillStyle = result.caught ? '#30d158' : '#ff9f0a'; ctx.font = 'bold 34px system-ui,sans-serif';
           ctx.fillText(result.reason || (result.caught ? '🎉 Ertappt! ' + nameOf(fake) + ' war der Fake Artist!' : '😏 Der Fake Artist entkommt: ' + nameOf(fake)), cv.width / 2, cv.height / 2 - 34);
           ctx.fillStyle = '#ffd60a'; ctx.font = 'bold 28px system-ui,sans-serif';

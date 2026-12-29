@@ -62,6 +62,8 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   const reported = [];
   const origReport = w.reportWinners;
   w.reportWinners = (ids) => { reported.push(ids.slice()); origReport(ids); };
+  const drawn = new Set(), origDraw = w.drawFace;   // whose face the screen painted
+  w.drawFace = (c, id, ...a) => { drawn.add(String(id)); return origDraw(c, id, ...a); };
   const dbg = () => w.eval('active && active._debug()');
   const st = () => dbg().state;
   const all = [p1, p2, p3];
@@ -163,6 +165,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   const here = all.filter(p => p !== gone);
   check(here.every(p => p.qa('#rwOpts .btn').length === st().results.filter(r => r.id !== p.id).length), 'everybody chooses among the others\' results');
   const target = st().results.findIndex(r => r.id === p4.id);
+  check(here.filter(p => p !== p4).every(p => !!p.dom.window.document.querySelector('#rwOpts .btn[data-i="' + target + '"] .pf.pf-' + p4.id) && p.dom.window.document.querySelector('#rwOpts .btn[data-i="' + target + '"]').textContent.includes('Dino')), 'vote buttons show the face of the one they stand for, the text stays the name');
   for (const p of here.filter(p => p !== p4)) { p.dom.window.document.querySelector('#rwOpts .btn[data-i="' + target + '"]').click(); await sleep(30); }
   check(here.find(p => p !== p4).dom.window.document.querySelector('#rwOpts .btn.sel').dataset.i === String(target), 'the vote is marked');
   const mine = st().results.findIndex(r => r.id !== p4.id);
@@ -177,6 +180,8 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(st().over, 'rwRestart from a guest is ignored');
   p1.$('rwRestart').click(); await sleep(80);
   check(!st().over && st().phase.kind === 'say' && st().results.length === 0 && Object.keys(dbg().clips).length === 0 && st().turns.length === here.length, 'again: a fresh game with everybody who is still there');
+
+  check(here.every(p => drawn.has(String(p.id))), 'the screen painted the players\' faces');
 
   // ---- abort, and everybody leaving ----
   p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);

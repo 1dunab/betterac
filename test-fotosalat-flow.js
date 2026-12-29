@@ -59,6 +59,8 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   const reported = [];
   const origReport = w.reportWinners;
   w.reportWinners = (ids) => { reported.push(ids.slice()); origReport(ids); };
+  const drawn = new Set(), origDraw = w.drawFace;   // whose face the screen painted
+  w.drawFace = (c, id, ...a) => { drawn.add(String(id)); return origDraw(c, id, ...a); };
   const dbg = () => w.eval('active && active._debug()');
   const st = () => dbg().state;
   const start = async (cfg) => {
@@ -184,6 +186,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   await sleep(40);
   check(st().phase.items.length === 3, 'three photos');
   check(p1.qa('#fsOpts .btn').length === 2 && !p1.qa('#fsOpts .btn').some(b => b.textContent.includes('Anna')), 'vote buttons for the others\' photos');
+  check(!!p1.q('#fsOpts .btn[data-vote="' + p2.id + '"] .pf.pf-' + p2.id) && p1.q('#fsOpts .btn[data-vote="' + p2.id + '"]').textContent.trim() === 'Ben', 'a vote button shows the face and keeps the name as its text');
   p1.q('#fsOpts .btn[data-vote="' + p2.id + '"]').click(); p4.q('#fsOpts .btn[data-vote="' + p2.id + '"]').click(); await sleep(40);
   check(p1.q('#fsOpts .btn.sel').dataset.vote === String(p2.id) && st().phase.votes[p1.id] === p2.id, 'a vote is marked');
   p1.$('fsNext').click(); await sleep(80);
@@ -210,6 +213,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(dbg().game.zoom(w.performance.now()) > 3, 'the TV is zoomed in');
   rest[0].send({ t: 'fsGuess', id: rest[0].id }); await sleep(30);
   check(st().phase.solved === null, 'only the photographer decides');
+  check(!!own.q('#fsOpts .btn[data-guess="' + rest[1].id + '"] .pf.pf-' + rest[1].id), 'a guess button shows the face');
   own.q('#fsOpts .btn[data-guess="' + rest[1].id + '"]').click(); await sleep(40);
   check(st().phase.solved && st().phase.solved.by === rest[1].id && /hat's erkannt/.test(rest[0].$('fsText').textContent), 'they tap who called it: solved, everybody sees it');
   check(st().score[rest[1].id] === 0 && !rest[0].shown('fsHeart'), 'scoring off: no points, no hearts');
@@ -290,6 +294,8 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
   await start({ spiel: 'jagd', runden: 1, zeit: 180, wertung: 'aus' });
   check(fileInput(p2).getAttribute('capture') === 'environment', 'other mini-games open the back camera again');
+
+  check([p1, p2, p3].every(p => drawn.has(String(p.id))), 'the screen painted every player\'s face (labels, tallies, scores)');
 
   // ================= Filmdreh: clips go to the server by HTTP, the TV only hears their names =================
   // JSDOM has no server here: each phone's upload is a stand-in that reports half way, then hands back a clip name
@@ -412,6 +418,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   check(st().phase.kind === 'vdreh' && st().phase.dir !== dir && st().phase.turn === 2, 'the next director');
 
   }
+
   // ---- everybody leaves ----
   for (const l of ['c2', 'c4']) bus.disconnect(l);
   await sleep(80);

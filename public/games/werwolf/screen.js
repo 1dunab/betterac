@@ -515,8 +515,8 @@ registerGame({ key: 'werwolf', screen: function () {
       if (card.role) V.roleArt(c, card.role, x + 88, 300, 88);
       else { c.fillStyle = '#c8cbe8'; c.font = 'bold 72px ' + FONT; c.textAlign = 'center'; c.fillText('?', x + 88, 304); }
       c.textAlign = 'left';
-      c.fillStyle = col; c.beginPath(); c.arc(x + 178, y + 40, 9, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#fff'; fitFont(c, nm(card.id), 250, 34); c.fillText(nm(card.id), x + 196, y + 40);
+      drawFace(c, card.id, x + 184, y + 40, 15, col);
+      c.fillStyle = '#fff'; fitFont(c, nm(card.id), 240, 34); c.fillText(nm(card.id), x + 206, y + 40);
       c.font = '19px ' + FONT; c.fillStyle = '#ffb4b4';
       wrap(c, '☠️ ' + (CAUSE_TXT[card.cause] || ''), 270, 2).forEach((l, i) => c.fillText(l, x + 168, y + 82 + i * 24));
       c.font = 'bold 26px ' + FONT;
@@ -527,7 +527,8 @@ registerGame({ key: 'werwolf', screen: function () {
       cardFrame(c, w, h, col, e, a);
       c.textAlign = 'center'; c.fillStyle = '#c9cdf0'; c.font = 'bold 24px ' + FONT;
       c.fillText(card.icon + ' ' + card.label, 480, 300 - 26);
-      c.fillStyle = '#fff'; fitFont(c, nm(card.id), 400, 40); c.fillText(nm(card.id), 480, 300 + 20);
+      drawFace(c, card.id, x + 52, 300 + 20, 30, col);
+      c.fillStyle = '#fff'; fitFont(c, nm(card.id), 330, 40); c.fillText(nm(card.id), 480 + 30, 300 + 20);
     } else if (card.kind === 'vote') {
       const r = card.r, w = 640, h = 150;
       const col = r.result === 'execute' ? '#ff6b6b' : '#a9afdc';

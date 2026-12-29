@@ -114,10 +114,9 @@
           const sorted = lastRound.times.slice().sort((a, b) => (a.ms === null ? 1e9 : a.ms) - (b.ms === null ? 1e9 : b.ms));
           sorted.forEach((e, i) => {
             const y = 170 + i * 42;
-            ctx.fillStyle = players[e.id] ? players[e.id].color : '#888';
-            ctx.beginPath(); ctx.arc(cv.width / 2 - 190, y, 11, 0, Math.PI * 2); ctx.fill();
+            drawFace(ctx, e.id, cv.width / 2 - 190, y, 17, e.id === lastRound.winner ? '#30d158' : false);
             ctx.textAlign = 'left'; ctx.fillStyle = '#eee';
-            ctx.fillText(shortName(e.id), cv.width / 2 - 165, y);
+            ctx.fillText(shortName(e.id), cv.width / 2 - 162, y);
             ctx.textAlign = 'right'; ctx.fillStyle = e.early ? '#ff453a' : e.ms === null ? '#888' : '#fff';
             ctx.fillText(e.early ? '❌ zu früh' : e.ms === null ? '—' : e.ms + ' ms', cv.width / 2 + 190, y);
             ctx.textAlign = 'center';
@@ -134,10 +133,9 @@
           const board = ids.slice().sort((a, b) => (wins[b] || 0) - (wins[a] || 0));
           board.forEach((id, i) => {
             const y = 210 + i * 46;
-            ctx.fillStyle = players[id] ? players[id].color : '#888';
-            ctx.beginPath(); ctx.arc(cv.width / 2 - 160, y, 12, 0, Math.PI * 2); ctx.fill();
+            drawFace(ctx, id, cv.width / 2 - 160, y, 18, i === 0 ? '#ffd60a' : false);
             ctx.textAlign = 'left'; ctx.fillStyle = '#eee';
-            ctx.fillText((i + 1) + '. ' + shortName(id), cv.width / 2 - 135, y);
+            ctx.fillText((i + 1) + '. ' + shortName(id), cv.width / 2 - 130, y);
             ctx.textAlign = 'right'; ctx.fillStyle = '#fff';
             ctx.fillText((wins[id] || 0) + ' Siege', cv.width / 2 + 170, y);
             ctx.textAlign = 'center';

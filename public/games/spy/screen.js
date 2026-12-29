@@ -91,10 +91,9 @@
             const col = 2, perCol = Math.ceil(ids.length / col);
             const c = Math.floor(i / perCol), rIdx = i % perCol;
             const bx = cv.width / 2 - 210 + c * 240, y = 180 + rIdx * 42;
-            ctx.fillStyle = players[id] ? players[id].color : '#888';
-            ctx.beginPath(); ctx.arc(bx, y, 11, 0, Math.PI * 2); ctx.fill();
+            drawFace(ctx, id, bx, y, 16, false);
             ctx.textAlign = 'left'; ctx.fillStyle = '#eee';
-            ctx.fillText(shortName(id) + '  ' + (confirmed.has(id) ? '✅' : '⏳'), bx + 20, y);
+            ctx.fillText(shortName(id) + '  ' + (confirmed.has(id) ? '✅' : '⏳'), bx + 26, y);
             ctx.textAlign = 'center';
           });
           ctx.fillStyle = '#888'; ctx.font = '16px system-ui,sans-serif';
@@ -112,10 +111,9 @@
           ctx.font = 'bold 22px system-ui,sans-serif';
           ord.forEach((id, i) => {
             const y = 250 + i * 40;
-            ctx.fillStyle = players[id] ? players[id].color : '#888';
-            ctx.beginPath(); ctx.arc(cv.width / 2 - 140, y, 11, 0, Math.PI * 2); ctx.fill();
+            drawFace(ctx, id, cv.width / 2 - 140, y, 16, i === 0 ? '#30d158' : false);
             ctx.textAlign = 'left'; ctx.fillStyle = i === 0 ? '#fff' : '#bbb';
-            ctx.fillText((i + 1) + '. ' + shortName(id) + (i === 0 ? '  ◀ Start' : ''), cv.width / 2 - 115, y);
+            ctx.fillText((i + 1) + '. ' + shortName(id) + (i === 0 ? '  ◀ Start' : ''), cv.width / 2 - 112, y);
             ctx.textAlign = 'center';
           });
           ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '15px system-ui,sans-serif';
@@ -125,6 +123,7 @@
         if (phase === 'exposed') {
           ctx.fillStyle = '#ff3b30'; ctx.font = 'bold 42px system-ui,sans-serif';
           ctx.fillText('Der Spion war: ' + nameOf(spy) + ' 🕵️', cv.width / 2, cv.height / 2 - 60);
+          drawFace(ctx, spy, cv.width / 2, cv.height / 2 - 150, 48, '#ff3b30');
           ctx.fillStyle = '#ffd60a'; ctx.font = 'bold 32px system-ui,sans-serif';
           ctx.fillText('Das Wort: „' + word + '“', cv.width / 2, cv.height / 2 + 6);
           ctx.fillStyle = '#888'; ctx.font = '18px system-ui,sans-serif';

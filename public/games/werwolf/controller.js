@@ -16,6 +16,7 @@
         border:2px solid #20253f; background:#151930; color:#dfe3f7; font-size:17px; font-weight:700; text-align:left; font-family:inherit;
         touch-action:manipulation; overflow:hidden; }
   #v-werwolf .wwp:active { filter:brightness(1.3); }
+  #v-werwolf .wwp .pf, #v-werwolf .wwros .pf { flex:none; }
   #v-werwolf .wwp .dot { flex:none; width:20px; height:20px; border-radius:50%; box-shadow:0 0 0 2px rgba(0,0,0,.35); }
   #v-werwolf .wwp .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #v-werwolf .wwp.sel { border-color:#8fa0ff; background:#262d58; color:#fff; }
@@ -116,8 +117,9 @@
   const nameOfOpt = (task, id) => { const o = (task.options || []).find((p) => String(p.id) === String(id)); return o ? o.name : '?'; };
 
   // ---------- rendering helpers ----------
+  const face = (p, px) => (window.Faces ? Faces.html(p.id, px, { name: p.name, color: p.color }) : '<span class="dot" style="background:' + esc(p.color || '#888') + '"></span>');
   function playerBtn(p, cls, attrs, badge) {
-    return '<button class="wwp ' + (cls || '') + '" ' + (attrs || '') + '><span class="dot" style="background:' + esc(p.color || '#888') + '"></span>' +
+    return '<button class="wwp ' + (cls || '') + '" ' + (attrs || '') + '>' + face(p, 36) +
       '<span class="nm">' + esc(p.name) + '</span>' + (badge || '') + '</button>';
   }
   function holdCard(key, label, inner, big) {
@@ -143,7 +145,7 @@
   function rosterHtml(list, winners) {
     return '<div class="wwros">' + (list || []).map((p) => {
       const r = roleOf(p.role);
-      return '<div class="r' + (p.alive === false ? ' dead' : '') + (p.won || (winners && winners[p.id]) ? ' win' : '') + '"><span class="dot" style="background:' + esc(p.color || '#888') + '"></span>' +
+      return '<div class="r' + (p.alive === false ? ' dead' : '') + (p.won || (winners && winners[p.id]) ? ' win' : '') + '">' + face(p, 28) +
         '<span class="nm">' + esc(p.name) + '</span><span class="ro">' + r.icon + ' ' + esc(r.name) + (p.alive === false ? ' 💀' : '') + '</span></div>';
     }).join('') + '</div>';
   }

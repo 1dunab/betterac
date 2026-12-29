@@ -35,6 +35,7 @@
 </div>
 </div>
 <script>window.__AC_ROLE__ = 'screen';</script>
+<script src="core/faces.js"></script>
 <script src="games/werwolf/narrator.js"></script>
 <script src="games/werwolf/village.js"></script>
 <script>
@@ -61,6 +62,8 @@
   function build() {
     village.setPlayers(NAMES.slice(0, N).map((nm, i) => ({ id: i + 1, name: nm, color: COLORS[i] })));
   }
+  const known = {}; NAMES.forEach((nm, i) => { known[i + 1] = [nm, COLORS[i]]; }); Faces.known(known);
+  if (q.get('faces')) NAMES.forEach((nm, i) => { if (i % 4 !== 3) Faces.set(i + 1, Faces.demo(i)); });   // ?faces=1: painted stand-ins
   build();
 
   function sceneFor(name, now) {

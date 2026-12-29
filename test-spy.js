@@ -37,6 +37,11 @@ setTimeout(() => {
         [c1, c2, c3].forEach(d => d.window.document.getElementById('spySeenBtn').click());
         setTimeout(() => {
           console.log('Nach Bestätigung — c1:', visible(c1), 'RevealBtn sichtbar:', c1.window.document.getElementById('spyRevealBtn').style.display);
+          // TV: jede Person in der Reihenfolge-Liste wird mit drawFace gemalt
+          { const w = screen.window, drawn = [], orig = w.drawFace; w.drawFace = function (c, id) { drawn.push(id); return orig.apply(w, arguments); };
+            w.eval('active.render()'); w.drawFace = orig;
+            const ids = Object.keys(w.eval('players')).map(Number);
+            if (!ids.every(i => drawn.includes(i))) { console.error('FEHLER: TV malt nicht jedes Gesicht', drawn, ids); process.exitCode = 1; } else console.log('TV malt alle Gesichter:', drawn.join(',')); }
           // 5) Host deckt auf, dann nächste Runde
           c1.window.document.getElementById('spyRevealBtn').click();
           setTimeout(() => {

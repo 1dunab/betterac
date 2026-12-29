@@ -31,12 +31,13 @@ For the others a tap anywhere on a card is a wish, since they cannot choose.
 | `public/screen.html` | shell state (`shell.selected`, `shell.wishes`), the `shellWish` message, what `sendLobby()` tells the phones |
 | `public/controller.html` | the phone side: catalogue, chips, host bar (`buildPicker`, `refreshPicker`) |
 | `public/core/game-registry.js` | `about` and `cat` per game, the category list `GAME_CATS` |
-| `public/core/faces.js` | the players' selfies on the TV: `Faces`, `drawFace()` |
+| `public/core/faces.js` | the players' profile pictures on the TV and the phones: `Faces`, `drawFace()`, `Faces.html()` |
+| `public/core/facecrop.js` | the phone's crop step: move and zoom a photo under a circle → 160 px JPEG |
 | `public/covers/<key>.jpg` | one picture per game, 640×400 |
 | `public/dev-lobby.html` | the real lobby on one page: TV and phones in frames, joined by themselves |
 | `public/dev-any.html`, `public/dev-cover.html` | tools for making cover pictures (below) |
 | `test-lobby.js` | catalogue, choosing, wishes; and that every game has sentence, category and cover |
-| `test-faces.js` | selfies: from the phone to the screen, across a reload, gone with the player |
+| `test-faces.js` | profile pictures: from the phone to the screen and the other phones, gallery and crop, across a reload, gone with the player |
 
 ## What a game brings
 
@@ -67,6 +68,13 @@ the phone and in the settings line on the TV. So every option has to say what it
   removes it. Any named player, at any time. The `lobby` command carries `face: true|false`,
   and a phone that remembers a selfie the screen does not have sends it once per connection
   (and right after `shellName`, for those who join a running game).
+- screen → phone: `faces { faces: { id: url|null }, who: { id: [name, color] }, all? }` hands
+  the pictures to the phones. `all: true` is the whole set (replace what you have): sent to a
+  phone after `shellName`, `shellSync` and a reconnect after a screen reload. Without `all`
+  it is a change: sent to every named phone when somebody sets or removes a picture (also to
+  the sender), leaves (`null`), joins or is renamed (`faces: {}`, only `who` is new). The
+  controller shell puts them into `core/faces.js` and calls `onFaces()` of the running
+  game's controller, if it has one.
 
 Everything else (select, config, start, kick, rename, night) is unchanged.
 
@@ -106,12 +114,20 @@ Now the seat is kept:
 "✕ Abbrechen" on the host's phone needs two taps: the first turns it into "⚠️ Wirklich
 beenden?", the second (within 4 s) ends the game for everybody.
 
-## Selfies
+## Selfies and profile pictures
 
 The round button in the phone's lobby head is the player's avatar: their colour with 📷, or
-their selfie. A tap opens a small menu ("📷 Selfie machen", "🗑️ Ohne Bild"). On the TV the
-player list shows the faces, and the champion of the evening is crowned with theirs. How games
-use them: [games/README.md](../public/games/README.md#selfie-avatars-corefacesjs). `dev-lobby.html?faces=1`
+their picture. A tap opens a small menu ("📷 Selfie machen", "🖼️ Bild wählen", "🗑️ Ohne
+Bild"). Both photo buttons share one file input (`#faceFile`): the selfie button sets
+`capture="user"` (front camera), the gallery button removes it, so the phone offers its own
+choice (photo library, files, camera). Either way the photo (up to 1024 px) goes to the crop
+step (`core/facecrop.js`): a circle over the photo, one finger moves it, two fingers, the
+slider or the mouse wheel zoom (up to 4×), "✔ Übernehmen" makes the 160 px JPEG.
+`dev-facecrop.html` shows the crop step with a painted photo.
+
+On the TV the player list shows the faces, and the champion of the evening is crowned with
+theirs; the phones get the pictures too (the host's player list shows them). How games use
+them: [games/README.md](../public/games/README.md#selfie-avatars-corefacesjs). `dev-lobby.html?faces=1`
 gives the phones painted stand-ins; `test-faces.js` covers the plumbing.
 
 ## Making a cover picture

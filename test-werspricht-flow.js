@@ -59,6 +59,8 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   const reported = [];
   const origReport = w.reportWinners;
   w.reportWinners = (ids) => { reported.push(ids.slice()); origReport(ids); };
+  const drawn = new Set(), origDraw = w.drawFace;   // whose face the screen painted
+  w.drawFace = (c, id, ...a) => { drawn.add(String(id)); return origDraw(c, id, ...a); };
   const dbg = () => w.eval('active && active._debug()');
   const st = () => dbg().state;
   const all = [p1, p2, p3, p4];
@@ -102,6 +104,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   let it = st().phase.items[0], owner = by(it.id), rest = all.filter(p => p !== owner);
   check(/Das bist du/.test(owner.$('wsText').textContent) && !owner.shown('wsOpts') && !owner.shown('wsRec'), 'whose voice it is gets no buttons');
   check(rest.every(p => p.qa('#wsOpts .btn').length === 3 && !p.qa('#wsOpts .btn').some(b => b.textContent === nameOf(p)) && p.qa('#wsOpts .btn').some(b => b.textContent === nameOf(owner))), 'the others get the names of everybody else to tap');
+  check(rest.every(p => p.qa('#wsOpts .btn').every(b => !!b.querySelector('.pf.pf-' + b.dataset.id))), 'every guess button has the face of the one it names, the text stays the name');
   check(p1.shown('wsPlay') && p1.$('wsPlay').disabled && !p2.shown('wsPlay'), 'the host can replay the voice, once it has played');
   owner.send({ t: 'wsGuess', id: rest[0].id }); rest[0].send({ t: 'wsGuess', id: rest[0].id }); await sleep(30);
   check(Object.keys(it.guesses).length === 0, 'the owner cannot guess, nobody can guess themselves');
@@ -140,6 +143,7 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   const best = Math.max(...st().players.map(id => st().score[id]));
   check(reported.length === 1 && reported[0].every(id => st().score[id] === best), 'the most points win the evening point');
   check(all.filter(p => p !== gone).some(p => /gewonnen/.test(p.$('wsText').textContent)) && p1.shown('wsRestart') && /Punkt/.test(p1.$('wsSub').textContent), 'the phones know');
+  check(all.every(p => drawn.has(String(p.id))), 'the screen painted the players\' faces');
   p1.$('wsRestart').click(); await sleep(80);
   check(!st().over && st().phase.kind === 'rec' && Object.keys(dbg().clips).length === 0, 'again: a fresh game, the old recordings are gone');
   p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);

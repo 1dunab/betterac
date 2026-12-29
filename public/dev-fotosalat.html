@@ -43,6 +43,7 @@
 <canvas id="c" width="960" height="600"></canvas>
 <script>window.__AC_ROLE__ = 'screen';</script>
 <script src="core/sfx.js"></script>
+<script src="core/faces.js"></script>
 <script src="core/snap.js"></script>
 <script src="core/clip.js"></script>
 <script src="core/game-registry.js"></script>
@@ -56,6 +57,8 @@
   const players = {};
   const N = Math.max(2, Math.min(8, +q.get('n') || 4));
   for (let i = 1; i <= N; i++) players[i] = { color: COLORS[i - 1], name: NAMES[i - 1], named: true };
+  // painted selfies for all but the last bot, so the look can be checked by eye (?faces=0: nobody has one)
+  if (q.get('faces') !== '0') for (let i = 1; i <= N; i++) if (i < N || N === 1) Faces.set(i, Faces.demo(i - 1));
   const nameOf = (id) => players[id] ? players[id].name : 'Spieler ' + id;
   const shortName = nameOf;
   const HUMAN = q.get('phone') ? 1 : null;

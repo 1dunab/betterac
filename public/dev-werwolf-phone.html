@@ -59,6 +59,7 @@
   <div id="log"></div>
 </div>
 <script>window.__AC_ROLE__ = 'controller';</script>
+<script src="core/faces.js"></script>
 <script src="core/game-registry.js"></script>
 <script>
   const q = new URLSearchParams(location.search);
@@ -93,6 +94,8 @@
     { id: 4, name: 'Dario', color: '#ffd60a' }, { id: 5, name: 'Emma', color: '#bf5af2' }, { id: 6, name: 'Fynn', color: '#ff9f0a' },
     { id: 7, name: 'Greta', color: '#64d2ff' }, { id: 8, name: 'Hannibal-Lukas', color: '#ff2d95' }
   ];
+  { const k = {}; P.forEach((p) => { k[p.id] = [p.name, p.color]; }); Faces.known(k); }
+  if (q.get('faces')) P.forEach((p, i) => { if (i % 4 !== 3) Faces.set(p.id, Faces.demo(i)); });   // ?faces=1: painted stand-ins
   const ROLE = { 1: 'villager', 2: 'wolf', 3: 'witch', 4: 'seer', 5: 'wolf', 6: 'hunter', 7: 'guard', 8: 'cupid' };
   const roster = (dead) => P.map(p => Object.assign({}, p, { role: ROLE[p.id], alive: !(dead || []).includes(p.id) }));
   const others = (...ex) => P.filter(p => !ex.includes(p.id));

@@ -18,7 +18,7 @@
   #wsRec.got { background:#3a3a48; color:#fff; }
   #wsAlt { background:none !important; font-size:15px !important; padding:6px !important; text-decoration:underline; opacity:.8; }
   #wsOpts { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; width:100%; max-width:440px; }
-  #wsOpts .btn { flex:1 1 40%; font-size:20px; padding:18px 10px; }
+  #wsOpts .btn { flex:1 1 40%; font-size:20px; padding:18px 10px; display:flex; align-items:center; justify-content:center; gap:8px; }
   #wsOpts .btn.sel { background:#0a84ff; }
   #wsNote { color:#ffd60a; min-height:20px; }
 </style>
@@ -92,7 +92,7 @@
       if (d.mine) { head = '🤫 Das bist du!'; sub = 'Lass dir nichts anmerken.'; }
       else {
         head = (d.high ? '🐿️' : '👹') + ' Wer spricht da?'; sub = d.guessed ? 'Getippt. Du kannst noch wechseln.' : 'Stimme ' + d.i + ' von ' + d.n;
-        opts = d.options.map(o => '<button class="btn' + (d.guessed === o.id ? ' sel' : '') + '" data-id="' + o.id + '">' + o.name + '</button>').join('');
+        opts = d.options.map(o => '<button class="btn' + (d.guessed === o.id ? ' sel' : '') + '" data-id="' + o.id + '">' + Faces.html(o.id, 30) + o.name + '</button>').join('');
       }
       nextText = '⏭ Auflösen (' + d.count + '/' + d.of + ')';
     } else if (d.phase === 'reveal') {

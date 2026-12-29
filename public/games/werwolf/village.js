@@ -771,6 +771,11 @@
     const alive = !(sc.alive && sc.alive[h.id] === false);
     const sg = this._signSprite(h, alive), base = h.base, cx = h.cx;
     ctx.drawImage(sg.c, cx - sg.w / 2, base + 2);
+    if (typeof drawFace === 'function') { // the picture sits on the sign's left edge (not in the cached sprite: it can arrive late)
+      if (!alive) ctx.globalAlpha = 0.5;
+      drawFace(ctx, h.id, cx - sg.sw / 2 - 1, base + 6 + sg.sh / 2, sg.sh * 0.56, false);
+      ctx.globalAlpha = 1;
+    }
     if (hl) {
       ctx.strokeStyle = 'rgba(255,215,90,' + (0.7 + 0.3 * Math.sin(now * 0.006)) + ')'; ctx.lineWidth = 2.5;
       rr(ctx, cx - sg.sw / 2 - 1, base + 6, sg.sw + 2, sg.sh + 2, 6); ctx.stroke();
@@ -1086,6 +1091,12 @@
       roleArt(ctx, p.role, ex, ey, ed * 0.86);
       ctx.globalAlpha = 1;
       if (win) crown(ctx, ex, ey - ed * 0.5, ed * 0.5);
+      if (typeof drawFace === 'function') { // face badge on the emblem's lower-left corner
+        const fr = clamp(ed * 0.27, 10, 24);
+        ctx.globalAlpha = alive ? 1 : 0.5;
+        drawFace(ctx, p.id, ex - ed * 0.5, ey + ed * 0.46, fr, win ? '#ffd23f' : false);
+        ctx.globalAlpha = 1;
+      }
       // text
       const tx = stacked ? x + cw / 2 : ex + ed * 0.58 + 12, tw = stacked ? cw - 16 : x + cw - tx - 10;
       ctx.textAlign = stacked ? 'center' : 'left'; ctx.textBaseline = 'alphabetic';

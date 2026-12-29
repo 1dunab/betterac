@@ -66,6 +66,12 @@ const waitInfo = (d) => d.window.document.getElementById('slfWaitInfo').textCont
   if (!waitInfo(c2).includes('+5 Punkte · Gesamt: 5')) fail('Ben-Punkte falsch');
   if (!waitInfo(c3).includes('+0 Punkte · Gesamt: 0')) fail('Cleo-Punkte falsch');
 
+  // TV: Auswertung malt die Gesichter aller Spieler (Spaltenkopf)
+  { const w = screen.window, drawn = [], orig = w.drawFace; w.drawFace = function (c, id) { drawn.push(id); return orig.apply(w, arguments); };
+    w.eval('active.render()'); w.drawFace = orig;
+    const pids = Object.keys(w.eval('players')).map(Number);
+    if (!pids.every(i => drawn.includes(i))) fail('TV malt nicht jedes Gesicht: ' + drawn + ' / ' + pids); else console.log('TV malt alle Gesichter:', drawn.join(',')); }
+
   // Host sieht Weiter, Gast nicht
   const hn = c1.window.document.getElementById('slfNextBtn'), gn = c2.window.document.getElementById('slfNextBtn');
   console.log('Weiter-Button — Host:', hn.style.display, hn.textContent, '| Gast:', gn.style.display);

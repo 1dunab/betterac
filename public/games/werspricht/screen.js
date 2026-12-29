@@ -101,7 +101,8 @@ registerGame({ key: 'werspricht', screen: function () {
     st.players.forEach((id, i) => {
       const done = !!ph.clips[id], x = x0 + i * (tw + 10);
       rr(c, x, 430, tw, 84, 14); c.fillStyle = done ? col(id) : 'rgba(255,255,255,.08)'; c.fill();
-      text(c, done ? '✅' : (Math.floor(now / 400) % 2 ? '🎤' : '🎙️'), x + tw / 2, 460, 28);
+      text(c, done ? '✅' : (Math.floor(now / 400) % 2 ? '🎤' : '🎙️'), x + tw / 2 + 12, 455, 28);
+      drawFace(c, id, x + 26, 455, 16, done ? '#10141a' : undefined);
       text(c, nm(id), x + tw / 2, 494, 17, done ? '#10141a' : '#fff', 'bold', tw - 12);
     });
   }
@@ -115,13 +116,23 @@ registerGame({ key: 'werspricht', screen: function () {
     text(c, got + ' von ' + of + ' haben getippt', W / 2, 462, 26, got >= of ? '#30d158' : '#fff');
     text(c, 'Tippt am Handy an, wer das war. Wer es ist: nichts anmerken lassen 🤫', W / 2, 504, 18, 'rgba(255,255,255,.6)', 'normal', W - 60);
   }
+  // a name with the player's face in front of it, centred on cx
+  function tag(c, id, s, cx, y, px, color, weight, max) {
+    const r = Math.round(px * 0.62), gap = 7, keep = c.textAlign;
+    if (max) fitFont(c, s, max - 2 * r - gap, px); else c.font = FONT(px, weight);
+    const w = c.measureText(s).width, x0 = cx - (w + 2 * r + gap) / 2;
+    drawFace(c, id, x0 + r, y, r);
+    c.fillStyle = color || '#fff'; c.textAlign = 'left'; c.fillText(s, x0 + 2 * r + gap, y); c.textAlign = keep;
+  }
   function drawReveal(c, ph, now) {
     const it = ph.items[ph.i], p = played(now);
     text(c, 'Das war …', W / 2, 96, 26, 'rgba(255,255,255,.7)', 'normal');
-    text(c, nm(it.id) + '!', W / 2, 160, 78, col(it.id), 'bold', W - 120);
+    tag(c, it.id, nm(it.id) + '!', W / 2, 160, 78, col(it.id), 'bold', W - 120);
     wave(c, it.ref, 180, 220, 600, 110, col(it.id), p);
     text(c, p === null ? '…' : '▶ So klingt ' + nm(it.id) + ' wirklich', W / 2, 356, 18, 'rgba(255,255,255,.6)', 'normal');
     text(c, it.right.length ? '✅ Erkannt von: ' + list(it.right) : '🙈 Niemand hat es erkannt!', W / 2, 420, 28, it.right.length ? '#30d158' : '#ffd60a', 'bold', W - 80);
+    const rx = (n, i) => W / 2 + (i - (n - 1) / 2) * 34;       // the ones who got it right, as faces under the line
+    it.right.slice(0, 12).forEach((g, i, a) => drawFace(c, g, rx(a.length, i), 447, 13));
     if (it.wrong.length) text(c, '🙈 Reingefallen: ' + it.wrong.map(g => nm(g) + ' (tippte ' + nm(it.guesses[g]) + ')').join(', '), W / 2, 468, 20, 'rgba(255,255,255,.8)', 'normal', W - 80);
   }
   function drawOver(c) {
@@ -130,7 +141,7 @@ registerGame({ key: 'werspricht', screen: function () {
     if (!game.cfg.wertung) return;
     const best = Math.max(0, ...st.players.map(id => st.score[id] || 0));
     st.players.slice().sort((a, b) => (st.score[b] || 0) - (st.score[a] || 0)).slice(0, 8).forEach((id, i) =>
-      text(c, (best > 0 && st.score[id] === best ? '🏆 ' : '') + nm(id) + ' · ' + (st.score[id] || 0) + (st.score[id] === 1 ? ' Punkt' : ' Punkte'), W / 2, 210 + i * 38, 26, col(id)));
+      tag(c, id, (best > 0 && st.score[id] === best ? '🏆 ' : '') + nm(id) + ' · ' + (st.score[id] || 0) + (st.score[id] === 1 ? ' Punkt' : ' Punkte'), W / 2, 210 + i * 38, 26, col(id), 'bold', W - 100));
   }
 
   function draw(now) {

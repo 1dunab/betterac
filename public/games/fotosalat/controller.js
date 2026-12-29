@@ -25,7 +25,7 @@
   #fsLaugh { font-size:64px; padding:20px 44px; border-radius:28px; background:rgba(255,255,255,.12); }
   #fsLaugh.on { background:#ffd60a; }
   #fsOpts { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; width:100%; max-width:440px; }
-  #fsOpts .btn { flex:1 1 40%; font-size:19px; padding:16px 10px; }
+  #fsOpts .btn { flex:1 1 40%; font-size:19px; padding:16px 10px; display:flex; align-items:center; justify-content:center; gap:8px; }
   #fsOpts .btn.sel { background:#ff2d55; }
   #fsHeart { font-size:64px; padding:24px 44px; border-radius:28px; background:rgba(255,255,255,.12); }
   #fsHeart.on { background:#ff2d55; }
@@ -190,13 +190,13 @@
     else if (d.phase === 'gallery') {
       head = '📺 „' + d.task + '“';
       sub = d.wertung ? (d.options.length ? 'Welches Foto ist das beste?' : 'Die anderen stimmen ab.') : 'Schau zum Fernseher.';
-      if (d.wertung) opts = d.options.map(o => '<button class="btn' + (d.voted === o.id ? ' sel' : '') + '" data-vote="' + o.id + '">' + (d.voted === o.id ? '❤️ ' : '') + o.name + '</button>').join('');
+      if (d.wertung) opts = d.options.map(o => '<button class="btn' + (d.voted === o.id ? ' sel' : '') + '" data-vote="' + o.id + '">' + (d.voted === o.id ? '❤️ ' : '') + Faces.html(o.id, 28) + o.name + '</button>').join('');
     }
     else if (d.phase === 'riddle') {
       if (d.solved !== null) { head = d.solved ? '✅ ' + d.solvedName + ' hat\'s erkannt!' : '🤷 Niemand hat\'s erkannt'; sub = 'Foto von ' + d.byName; }
       else if (d.owner) {
         head = '🤫 Dein Foto! Nichts verraten.'; sub = 'Wer hat es zuerst richtig gerufen?';
-        opts = d.options.map(o => '<button class="btn" data-guess="' + o.id + '">' + o.name + '</button>').join('') + '<button class="btn" data-guess="0" style="flex-basis:100%">🤷 Niemand – auflösen</button>';
+        opts = d.options.map(o => '<button class="btn" data-guess="' + o.id + '">' + Faces.html(o.id, 28) + o.name + '</button>').join('') + '<button class="btn" data-guess="0" style="flex-basis:100%">🤷 Niemand – auflösen</button>';
       } else { head = '🔍 Was ist das?'; sub = 'Ruf es laut! ' + d.byName + ' entscheidet, wer es zuerst hatte.'; }
     }
     else if (d.phase === 'poker') { head = '😐 Pokerface-Selfie'; sub = 'Ganz neutral schauen, gerade von vorn. Merk dir, wie du das Handy hältst.'; pic = mine; }
@@ -229,7 +229,7 @@
       } else {
         head = '👄 Wer hat den kleinsten Mund?';
         sub = d.options.length ? 'Schau zum Fernseher und tipp an, wer. Du kannst noch umentscheiden.' : 'Die anderen stimmen ab.';
-        opts = d.options.map(o => '<button class="btn' + (d.voted === o.id ? ' sel' : '') + '" data-vote="' + o.id + '">' + (d.voted === o.id ? '👄 ' : '') + o.name + '</button>').join('');
+        opts = d.options.map(o => '<button class="btn' + (d.voted === o.id ? ' sel' : '') + '" data-vote="' + o.id + '">' + (d.voted === o.id ? '👄 ' : '') + Faces.html(o.id, 28) + o.name + '</button>').join('');
       }
     }
     else if (film) {

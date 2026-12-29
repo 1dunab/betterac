@@ -24,6 +24,8 @@ function drawStroke(dom) {
 }
 
 (async () => {
+  const drawn = new Set(), origDraw = screen.window.drawFace;   // whose face the screen painted
+  screen.window.drawFace = (c, id, ...a) => { drawn.add(String(id)); return origDraw(c, id, ...a); };
   await sleep(80);
   for (const [dom, name] of [[c1, 'Anna'], [c2, 'Ben'], [c3, 'Cleo'], [c4, 'Dino']]) {
     dom.window.document.getElementById('nameInput').value = name;
@@ -75,6 +77,9 @@ function drawStroke(dom) {
   const voteOpts = [...c1.window.document.querySelectorAll('#faVoteList button')].map(b => b.textContent);
   console.log('c1 Vote-Optionen:', voteOpts.join(','), '(erwartet Ben,Cleo,Dino — ohne sich selbst)');
   if (voteOpts.includes('Anna')) fail('Eigener Name in Vote-Liste');
+  const faceBtns = [...c1.window.document.querySelectorAll('#faVoteList button')];
+  if (!faceBtns.length || !faceBtns.every(b => b.querySelector('.pf') && /^[A-Za-z]+$/.test(b.textContent))) fail('Vote-Buttons ohne Gesicht oder Text nicht mehr nur der Name');
+  else console.log('✓ Vote-Buttons zeigen das Gesicht, der Text bleibt der Name');
   // c1, c2, c4 stimmen für Cleo; c3 für Anna → Cleo meistgewählt
   for (const [dom, target] of [[c1, 'Cleo'], [c2, 'Cleo'], [c3, 'Anna'], [c4, 'Cleo']]) {
     [...dom.window.document.querySelectorAll('#faVoteList button')].find(b => b.textContent === target).click();
@@ -102,6 +107,7 @@ function drawStroke(dom) {
   console.log('Runde 2:', [c2, c3, c4].map(visible).join(' | '), '| Label:', c2.window.document.getElementById('faRoundLbl').textContent);
   if (![c2, c3, c4].every(d => visible(d) === 'v-fa-card')) fail('Runde 2 startet nicht mit Rollenkarten');
 
+  if (!drawn.size) fail('Der Fernseher hat keine Gesichter gemalt'); else console.log('✓ Der Fernseher malt Gesichter (' + drawn.size + ' Spieler)');
   console.log(process.exitCode ? '❌ Test fehlgeschlagen' : '✅ Alle Checks bestanden');
   process.exit(process.exitCode || 0);
 })();
