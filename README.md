@@ -77,7 +77,7 @@ sentence, every phone has the whole catalogue to browse, and everybody can wish 
 | 🏎️ Micro Racer | 2+ | Real-3D elimination racing (three.js): leave the picture and you are out. Nitro, brake, items, six tracks ([notes](docs/RACER.md)) |
 | ⚽ Autoball | 1+ | Car football in 3D with the racer's cars: two teams, thumb stick and boost, bots fill up ([notes](docs/AUTOBALL.md)) |
 | 🎶 Bandsalat | 1+ | Jam session: every phone is an instrument (drums, keyboard, bass, shaker box, step patterns), a looper, and a grid that keeps everybody in time ([notes](docs/BANDSALAT.md)) |
-| 📸 Fotosalat | 2+ | Camera mini-games: re-enact famous paintings and each other's poses, a zoom riddle, a scavenger hunt, the smallest smile, the smallest mouth ([notes](docs/FOTOSALAT.md)) |
+| 📸 Fotosalat | 2+ | Camera mini-games: re-enact famous paintings and each other's poses, a zoom riddle, a scavenger hunt, the smallest smile, the smallest mouth, short video challenges ([notes](docs/FOTOSALAT.md)) |
 | ⏪ Rückwärtsgang | 1+ | Say a word, hear it backwards, imitate the gibberish — and reversed it should be the word again. Everybody on the same word, with applause ([notes](docs/RUECKWAERTS.md)) |
 | 🗣️ Wer spricht da? | 3+ | Everybody says the same sentence, the TV plays the voices as chipmunks and monsters: who was that? ([notes](docs/WERSPRICHT.md)) |
 | 🐉 Boss Raid | 1+ | Co-op neon bullet-hell against three bosses, with classes and revives |

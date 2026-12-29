@@ -226,6 +226,21 @@
     return out;
   }
 
-  const api = { looksLike, brand, extract, toM4A, toADTS, readAsc };
+  // which tracks a MP4/MOV file has, as handler/codec: ['vide/avc1', 'soun/mp4a'] (dev-kamera.html: H.264 or HEVC?)
+  function tracks(buf) {
+    const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const moov = boxes(b, dv, 0, b.length).find(x => x.type === 'moov'), out = [];
+    if (!moov) return out;
+    for (const trak of boxes(b, dv, moov.body, moov.end).filter(x => x.type === 'trak')) {
+      const mdia = child(b, dv, trak, 'mdia'), hdlr = mdia && child(b, dv, mdia, 'hdlr');
+      if (!hdlr) continue;
+      const stbl = path(b, dv, mdia, ['minf', 'stbl']), stsd = stbl && child(b, dv, stbl, 'stsd');
+      const entry = stsd && boxes(b, dv, stsd.body + 8, stsd.end)[0];
+      out.push(fourcc(b, hdlr.body + 8) + (entry ? '/' + entry.type : ''));
+    }
+    return out;
+  }
+
+  const api = { looksLike, brand, extract, toM4A, toADTS, readAsc, tracks };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.MovAudio = api;
 })(typeof window !== 'undefined' ? window : globalThis);

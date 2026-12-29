@@ -16,7 +16,12 @@
 //           the smile that was still recognised by the fewest wins the round
 //   mouth   everybody takes a selfie with the smallest mouth they can make     (Kleinster Mund)
 //   mvote   all of them side by side; everybody picks the smallest, then the result
+//   vshoot  Filmdreh: everybody films a short clip, each their own task or all the same one
+//   vdreh   Filmdreh, Reihum Regie: one phone films (the director), all the others act in it
+//   kino    the clips on the TV, one after the other; the host can replay one, also in slow motion
 //   over
+// A clip is a handle (`ref`) like a photo. Reihum Regie has a marker `vround` in the plan, which turns into one
+// (vdreh, kino) pair per player when the round starts: who is there then directs once.
 (function (root) {
   // ---- tunables (honest guesses until real people have played) ----
   const GRACE_MS = 3000;          // everybody has delivered: this long for a last retake, then on
@@ -30,7 +35,14 @@
   const PODIUM_MS = 15000;        // the round's smallest smile stays until the host taps, at most this long
   const WIN_POINTS = 3, SEEN_POINTS = 1;   // with scoring: the smallest smile, any other smile that was recognised
   const MOUTH_VOTE_MS = 30000;    // Kleinster Mund: at most this long to pick; everybody has picked: GRACE_MS more
-  const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile', 'mouth'];
+  const VGRACE_MS = 5000;         // Filmdreh: everybody has delivered a clip: this long for a retake to start uploading
+  const UP_STALE_MS = 15000;      // an upload counts as running while its phone reported progress this recently
+  const UP_MAX_MS = 90000;        // the time is up: running uploads are waited for, at most this long
+  const TITLE_MS = 2500;          // kino: the clip's task alone on the TV, then it plays
+  const END_MS = 6000;            // kino: after a clip this long for 😂, a replay or the next one, then on
+  const CLIP_MAX_MS = 120000;     // kino: a clip whose end the TV never reports (it did not load) stops after this long
+  const VSHOOT = ['vshoot', 'vdreh'];
+  const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile', 'mouth'].concat(VSHOOT);
 
   function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -42,6 +54,7 @@
     else if (cfg.spiel === 'zoom') for (let r = 1; r <= R; r++) p.push({ kind: 'zshoot', round: r }, { kind: 'riddle', round: r });
     else if (cfg.spiel === 'laecheln') for (let r = 1; r <= R; r++) p.push({ kind: 'poker', round: r }, { kind: 'smile', round: r }, { kind: 'judge', round: r });
     else if (cfg.spiel === 'mund') for (let r = 1; r <= R; r++) p.push({ kind: 'mouth', round: r }, { kind: 'mvote', round: r });
+    else if (cfg.spiel === 'film') for (let r = 1; r <= R; r++) { if (cfg.dreh === 'reihum') p.push({ kind: 'vround', round: r }); else p.push({ kind: 'vshoot', round: r }, { kind: 'kino', round: r }); }
     else if (cfg.spiel === 'mix') p.push({ kind: 'copy', src: 'art', round: 1 }, { kind: 'show', round: 1 }, { kind: 'task', round: 2 }, { kind: 'gallery', round: 2 }, { kind: 'zshoot', round: 3 }, { kind: 'riddle', round: 3 },
       { kind: 'poker', round: 4 }, { kind: 'smile', round: 4 }, { kind: 'judge', round: 4 }, { kind: 'mouth', round: 5 }, { kind: 'mvote', round: 5 });
     else {
@@ -59,17 +72,18 @@
   function create(o) {
     const c = o.cfg || {};
     const cfg = {
-      spiel: ['nachmachen', 'zoom', 'jagd', 'laecheln', 'mund', 'mix'].includes(c.spiel) ? c.spiel : 'nachmachen',
+      spiel: ['nachmachen', 'zoom', 'jagd', 'laecheln', 'mund', 'film', 'mix'].includes(c.spiel) ? c.spiel : 'nachmachen',
       vorlagen: ['mix', 'gemaelde', 'posen'].includes(c.vorlagen) ? c.vorlagen : 'mix',
+      dreh: ['eigene', 'gleich', 'reihum'].includes(c.dreh) ? c.dreh : 'eigene',
       runden: clamp(c.runden | 0 || 3, 1, 6), zeit: clamp(c.zeit | 0 || 90, 10, 600), wertung: c.wertung === 'an' || c.wertung === true
     };
     const rng = mulberry32(o.seed === undefined ? 1 : o.seed);
     const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     const plan = planFor(cfg);
     const st = { cfg, players: o.ids.slice(), score: {}, plan, at: -1, phase: null, pairs: [], poses: {}, last: null, galleries: [], riddles: [],
-      pokers: {}, smiles: [], mouths: [], rounds: cfg.spiel === 'mix' ? 5 : cfg.runden, over: false, rev: 0 };
+      pokers: {}, smiles: [], mouths: [], clips: [], lastTasks: {}, rounds: cfg.spiel === 'mix' ? 5 : cfg.runden, over: false, rev: 0 };
     st.players.forEach(id => { st.score[id] = 0; });
-    const decks = { art: [], task: [] }, sizes = { art: o.arts || 1, task: o.tasks || 1 };
+    const decks = { art: [], task: [], vtask: [] }, sizes = { art: o.arts || 1, task: o.tasks || 1, vtask: o.vtasks || 1 };
     function draw(kind) {           // no painting and no task twice, as long as the supply lasts
       if (!decks[kind].length) decks[kind] = shuffle(Array.from({ length: sizes[kind] }, (x, i) => i));
       return decks[kind].pop();
@@ -97,6 +111,22 @@
       if (item.kind === 'task') return Object.assign(base, { until, shots: {}, task: draw('task') });
       if (item.kind === 'zshoot') return Object.assign(base, { until, shots: {}, focus: {} });
       if (item.kind === 'poker' || item.kind === 'smile' || item.kind === 'mouth') return Object.assign(base, { until, shots: {} });
+      if (item.kind === 'vshoot') {
+        const ph = Object.assign(base, { until, shots: {}, up: {} });
+        if (cfg.dreh === 'gleich') ph.task = draw('vtask');
+        else { ph.tasks = {}; st.players.forEach(id => { ph.tasks[id] = draw('vtask'); }); }
+        return ph;
+      }
+      if (item.kind === 'vdreh') {
+        if (!st.players.includes(item.dir)) { st.last = {}; return null; }       // the director has left: no turn, no clip
+        return Object.assign(base, { until, shots: {}, up: {}, dir: item.dir, task: draw('vtask'), turn: item.turn, turns: item.turns });
+      }
+      if (item.kind === 'kino') {
+        const items = shuffle(Object.keys(st.last || {}).map(Number)).map(id => ({ id, round: item.round, ref: st.last[id], task: st.lastTasks[id], laughs: [] }));
+        if (!items.length) return null;
+        items.forEach(it => st.clips.push(it));
+        return Object.assign(base, { items, i: 0, step: 0, stepAt: now, plays: 0, slow: false });
+      }
       if (item.kind === 'mvote') {
         const items = shuffle(Object.keys(st.last || {}).map(Number)).map(id => ({ id, round: item.round, ref: st.last[id], votes: 0 }));
         if (!items.length) return null;
@@ -135,8 +165,17 @@
     }
     // on to the next phase; one with nothing to show (nobody took a photo) is skipped
     function next(now) {
-      do { st.at++; st.phase = build(plan[st.at], now); } while (!st.phase);
+      do {
+        st.at++;
+        while (plan[st.at].kind === 'vround') plan.splice(st.at, 1, ...turns(plan[st.at].round));
+        st.phase = build(plan[st.at], now);
+      } while (!st.phase);
       st.rev++;
+    }
+    // Reihum Regie: everybody who is there when the round starts directs once, and their clip shows right after
+    function turns(round) {
+      const ids = st.players.slice();
+      return [].concat(...ids.map((dir, k) => [{ kind: 'vdreh', round, dir, turn: k + 1, turns: ids.length }, { kind: 'kino', round }]));
     }
     // a photo phase ends: keep what was delivered for the phase that shows it
     function close(now) {
@@ -147,6 +186,10 @@
       else if (ph.kind === 'zshoot') { st.last = {}; for (const id in ph.shots) st.last[id] = Object.assign({ ref: ph.shots[id] }, ph.focus[id] || { x: 0.5, y: 0.5 }); }
       else if (ph.kind === 'poker') st.pokers = ph.shots;
       else if (ph.kind === 'smile' || ph.kind === 'mouth') st.last = ph.shots;
+      else if (VSHOOT.includes(ph.kind)) {
+        st.last = ph.shots; st.lastTasks = {};
+        for (const id in ph.shots) st.lastTasks[id] = ph.tasks ? ph.tasks[id] : ph.task;
+      }
       else if (ph.kind === 'gallery') { if (cfg.wertung) for (const v in ph.votes) st.score[ph.votes[v]] = (st.score[ph.votes[v]] || 0) + 1; }
       next(now);
     }
@@ -162,8 +205,18 @@
       if (++ph.i >= ph.items.length) { next(now); return; }
       ph.startAt = now; ph.solved = null; st.rev++;
     }
-    const allIn = (ph) => st.players.length > 0 && st.players.every(id => ph.shots[id] !== undefined);
-    const hurry = (ph, now) => { if (allIn(ph)) ph.until = Math.min(ph.until, now + GRACE_MS); };
+    const allIn = (ph) => ph.kind === 'vdreh' ? ph.shots[ph.dir] !== undefined : st.players.length > 0 && st.players.every(id => ph.shots[id] !== undefined);
+    const hurry = (ph, now) => { if (allIn(ph)) ph.until = Math.min(ph.until, now + (VSHOOT.includes(ph.kind) ? VGRACE_MS : GRACE_MS)); };
+
+    // ---- Filmdreh ----
+    // a phone reports how far its upload is; while any is running, the time being up does not end the phase
+    const uploading = (ph, now) => Object.keys(ph.up).some(k => now - ph.up[k].at < UP_STALE_MS);
+    function kinoOn(now) {
+      const ph = st.phase;
+      if (++ph.i >= ph.items.length) { next(now); return; }
+      ph.step = 0; ph.stepAt = now; ph.plays = 0; ph.slow = false; st.rev++;
+    }
+    function kinoEnd(ph, now) { ph.step = 2; ph.stepAt = now; st.rev++; }
 
     // ---- Mini-Lächeln: one smile after the other ----
     // who votes on a smile: everybody who is still there, except whose smile it is
@@ -214,12 +267,56 @@
       // a photo arrives. A second one replaces the first. Returns the replaced handle, so the screen can drop that picture
       photo(id, ref, now) {
         const ph = st.phase;
-        if (!ph || !SHOOT.includes(ph.kind) || !st.players.includes(id)) return { ok: false };
+        if (!ph || !SHOOT.includes(ph.kind) || VSHOOT.includes(ph.kind) || !st.players.includes(id)) return { ok: false };
         const old = ph.shots[id];
         ph.shots[id] = ref;
         if (ph.kind === 'zshoot') delete ph.focus[id];        // a new photo: the zoom starts in the middle again
         hurry(ph, now); st.rev++;
         return { ok: true, old };
+      },
+      // Filmdreh: a clip arrives (in Reihum Regie only the director's). A second one replaces the first
+      clip(id, ref, now) {
+        const ph = st.phase;
+        if (!ph || !VSHOOT.includes(ph.kind) || !st.players.includes(id) || (ph.kind === 'vdreh' && ph.dir !== id)) return { ok: false };
+        const old = ph.shots[id];
+        ph.shots[id] = ref; delete ph.up[id];
+        hurry(ph, now); st.rev++;
+        return { ok: true, old };
+      },
+      // Filmdreh: how far this phone's upload is (0..1). Only the first report changes what the phones see
+      upload(id, p, now) {
+        const ph = st.phase;
+        if (!ph || !VSHOOT.includes(ph.kind) || !st.players.includes(id) || (ph.kind === 'vdreh' && ph.dir !== id)) return false;
+        const fresh = !ph.up[id];
+        ph.up[id] = { p: clamp(+p || 0, 0, 1), at: now };
+        if (fresh) st.rev++;
+        return true;
+      },
+      uploads(now) { const ph = st.phase; return ph && ph.up ? Object.keys(ph.up).filter(k => now - ph.up[k].at < UP_STALE_MS).map(k => ({ id: +k, p: ph.up[k].p })) : []; },
+      // kino: the TV says the clip has played to its end
+      ended(now) {
+        const ph = st.phase;
+        if (!ph || ph.kind !== 'kino' || ph.step !== 1) return false;
+        kinoEnd(ph, now);
+        return true;
+      },
+      // kino, the host: once more, or once more in slow motion
+      replay(slow, now) {
+        const ph = st.phase;
+        if (!ph || ph.kind !== 'kino' || ph.step === 0) return false;
+        ph.step = 1; ph.stepAt = now; ph.plays++; ph.slow = !!slow; st.rev++;
+        return true;
+      },
+      // kino: 😂. Everybody's first laugh at somebody else's clip counts (a point, with scoring); 'fun' is any other
+      // laugh, which only flies over the TV
+      laugh(id) {
+        const ph = st.phase, it = ph && ph.kind === 'kino' && ph.step > 0 ? ph.items[ph.i] : null;
+        if (!it || !st.players.includes(id)) return false;
+        if (it.id === id || it.laughs.includes(id)) return 'fun';
+        it.laughs.push(id);
+        if (cfg.wertung) st.score[it.id] = (st.score[it.id] || 0) + 1;
+        st.rev++;
+        return 'point';
       },
       // zoom riddle: where on the photo the zoom starts (0..1)
       focus(id, x, y) {
@@ -277,11 +374,18 @@
         else if (ph.kind === 'riddle') { if (ph.solved) riddleOn(now); else { ph.solved = { by: 0, at: now }; st.rev++; } }
         else if (ph.kind === 'judge') judgeOn(now);
         else if (ph.kind === 'mvote') mouthOn(now);
+        else if (ph.kind === 'kino') kinoOn(now);
       },
       step(now) {
         const ph = st.phase;
         if (!ph || st.over) return;
-        if (SHOOT.includes(ph.kind) || ph.kind === 'gallery') { if (now >= ph.until) close(now); }
+        if (VSHOOT.includes(ph.kind)) {
+          if (now < ph.until) return;
+          const busy = uploading(ph, now) && now < ph.until + UP_MAX_MS;
+          if (!busy) close(now);
+          else if (!ph.waiting) { ph.waiting = true; st.rev++; }     // the phones say what everybody is waiting for
+        }
+        else if (SHOOT.includes(ph.kind) || ph.kind === 'gallery') { if (now >= ph.until) close(now); }
         else if (ph.kind === 'show') { if (now - ph.stepAt >= (ph.step ? SHOW_MAX_MS : SHOW_ORIG_MS)) showOn(now); }
         else if (ph.kind === 'riddle') {
           if (!ph.solved) { if (now - ph.startAt >= ZOOM_MS) { ph.solved = { by: 0, at: now }; st.rev++; } }
@@ -291,6 +395,11 @@
           if (ph.step === 0 ? now >= ph.until : now - ph.stepAt >= (ph.step === 1 ? VERDICT_MS : PODIUM_MS)) judgeOn(now);
         }
         else if (ph.kind === 'mvote') { if (ph.step === 0 ? now >= ph.until : now - ph.stepAt >= PODIUM_MS) mouthOn(now); }
+        else if (ph.kind === 'kino') {
+          if (ph.step === 0) { if (now - ph.stepAt >= TITLE_MS) { ph.step = 1; ph.stepAt = now; st.rev++; } }
+          else if (ph.step === 1) { if (now - ph.stepAt >= CLIP_MAX_MS * (ph.slow ? 2 : 1)) kinoEnd(ph, now); }
+          else if (now - ph.stepAt >= END_MS) kinoOn(now);
+        }
       },
 
       // who comes later takes part from the running phase on; in a copy phase they get a painting.
@@ -300,12 +409,15 @@
         if (st.players.includes(id)) return;
         st.players.push(id); st.score[id] = st.score[id] || 0;
         if (st.phase && st.phase.kind === 'copy' && !st.phase.tpl[id]) st.phase.tpl[id] = { art: draw('art') };
+        if (st.phase && st.phase.kind === 'vshoot' && st.phase.tasks && st.phase.tasks[id] === undefined) st.phase.tasks[id] = draw('vtask');
         st.rev++;
       },
       // who leaves: their photos stay in the show
       leave(id, now) {
         if (!st.players.includes(id)) return;
         st.players = st.players.filter(x => x !== id);
+        if (st.phase && st.phase.up) delete st.phase.up[id];
+        if (st.phase && st.phase.kind === 'vdreh' && st.phase.dir === id) { close(now); return; }    // the director has gone: next turn
         if (st.phase && SHOOT.includes(st.phase.kind)) hurry(st.phase, now);
         if (st.phase && st.phase.kind === 'judge') hurryVote(st.phase, now);
         if (st.phase && st.phase.kind === 'mvote') hurryMouth(st.phase, now);
@@ -326,6 +438,16 @@
           if (ph.kind === 'copy') v.tpl = ph.tpl[id] || null;
           if (ph.kind === 'task') v.task = ph.task;
           if (ph.kind === 'zshoot') v.focus = ph.focus[id] || { x: 0.5, y: 0.5 };
+          if (ph.kind === 'vshoot') v.task = ph.tasks ? ph.tasks[id] : ph.task;
+          if (ph.kind === 'vdreh') {
+            v.task = ph.task; v.by = ph.dir; v.mine = ph.dir === id; v.turn = ph.turn; v.turns = ph.turns;
+            v.count = ph.shots[ph.dir] !== undefined ? 1 : 0; v.of = 1;
+          }
+          if (VSHOOT.includes(ph.kind)) { v.dreh = cfg.dreh; v.wait = !!ph.waiting; }
+        } else if (ph.kind === 'kino') {
+          const it = ph.items[ph.i];
+          v.i = ph.i + 1; v.n = ph.items.length; v.step = ph.step; v.by = it.id; v.mine = it.id === id; v.task = it.task;
+          v.laughed = it.laughs.includes(id); v.laughs = it.laughs.length; v.slow = ph.slow; v.plays = ph.plays; v.dreh = cfg.dreh;
         } else if (ph.kind === 'show') {
           const p = ph.list[ph.i];
           v.i = ph.i + 1; v.n = ph.list.length; v.step = ph.step; v.mine = p.by === id; v.by = p.by; v.hearted = p.hearts.includes(id);
@@ -361,6 +483,7 @@
   }
 
   const api = { create, planFor, mulberry32, GRACE_MS, SHOW_ORIG_MS, SHOW_MAX_MS, GALLERY_MS, ZOOM_MS, SOLVED_MS, ZOOM_START,
-    VOTE_MS, VOTE_GRACE_MS, VERDICT_MS, PODIUM_MS, WIN_POINTS, SEEN_POINTS, MOUTH_VOTE_MS };
+    VOTE_MS, VOTE_GRACE_MS, VERDICT_MS, PODIUM_MS, WIN_POINTS, SEEN_POINTS, MOUTH_VOTE_MS,
+    VGRACE_MS, UP_STALE_MS, UP_MAX_MS, TITLE_MS, END_MS, CLIP_MAX_MS, VSHOOT };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.FotoRules = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -450,6 +450,7 @@
 <script src="games/fotosalat/rules.js"></script>
 <script src="games/fotosalat/art.js"></script>
 <script src="games/fotosalat/tasks.js"></script>
+<script src="games/fotosalat/vtasks.js"></script>
 <script src="games/fotosalat/screen.js"></script>
 <script src="games/rueckwaerts/meta.js"></script>
 <script src="games/rueckwaerts/words.js"></script>
@@ -601,7 +602,10 @@
       ctx.fillText(banner, cv.width / 2, cv.height / 2);
     }
     if (active) { ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '13px system-ui,sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillText('Host kann am Handy abbrechen ✕', cv.width - 10, cv.height - 6); }
-    saveBtn.style.display = (active && active.canSave && active.canSave()) ? 'inline-block' : 'none';
+    const canSave = !!(active && active.canSave && active.canSave());
+    saveBtn.style.display = canSave ? 'inline-block' : 'none';
+    // a game may name what 💾 saves (Fotosalat: photos, clips or both)
+    if (canSave) { const label = active.saveLabel ? active.saveLabel() : '💾 Evolution als Bild speichern'; if (saveBtn.textContent !== label) saveBtn.textContent = label; }
     streamFrame();
     requestAnimationFrame(loop);
   })();

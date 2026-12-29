@@ -9,7 +9,8 @@ Mini-games with the phone camera under one entry in the menu. The host picks one
 | 🏃 **Schnitzeljagd** | The TV asks for "something red"; everybody runs and photographs. Then all photos hang side by side |
 | 🙂 **Mini-Lächeln** | Everybody takes two selfies: a straight face, then the smallest smile they can manage. The TV flickers between the two, the others vote "smiling or not". The smile that was still recognised, but by the fewest, wins the round |
 | 👄 **Kleinster Mund** | Everybody takes one selfie with the smallest mouth they can make. All of them hang side by side, everybody picks the smallest |
-| 🎁 **Bunte Tüte** | One round of each |
+| 🎬 **Filmdreh** | Short videos: run through a door while somebody pretends to slam it. Each phone gets its own task, all get the same one, or the phones take turns directing while everybody else acts. Then the clips play on the TV, the host can replay one, also in slow motion |
+| 🎁 **Bunte Tüte** | One round of each photo game (Filmdreh is not in it yet) |
 
 2+ phones, latecomers join the running round.
 
@@ -41,21 +42,55 @@ on "Einen Moment". Back from the camera, the phone checks its connection at once
 (`ac.checkConnection()`): iOS does not always report the page as hidden, so the usual check
 on `visibilitychange` may not run.
 
+## How a clip gets to the TV
+
+A video cannot be shrunk in the browser the way a photo can: that needs WebCodecs, which, like the live camera, only
+exist over https. It does not need to be: on the home Wi-Fi a clip of 5 to 25 MB is up in a few seconds. What must not
+happen is a clip travelling like a photo, as text in one message over the game's WebSocket: while 20 MB pass, every
+tap and vote of every phone waits behind it, and building that text costs an iPhone the memory it is short of anyway.
+
+So `core/clip.js` opens the camera app in video mode (a file input with `accept="video/*"` and `capture`), and the
+phone uploads the file as it is, by a plain HTTP POST to `/api/clip` (`clip-store.js`), with its device id and the
+secret the server gave it. The server keeps the file in a temporary folder of its own and answers with a random name.
+The phone sends only that name to the TV (`fsClip`); the TV plays `clips/<name>` from the server (with Range requests)
+and paints the video into the stage canvas, so Mitschauen shows it too. While the upload runs, the phone says how far
+it is (`fsUp`): the TV shows it on the player's tile, and when the time is up it waits for running uploads (at most
+`UP_MAX_MS`; an upload that has not reported for `UP_STALE_MS` counts as gone).
+
+The TV drops clips it no longer needs (a retake, a late clip, a clip somebody else sent, the end of the game), only the
+screen may (`X-Screen-Secret`). 💾 copies the clips into `videos/fotosalat-<date>-<time>/` next to the game, numbered,
+with who filmed what in the name; those are kept when the game ends. Everything else goes with the server run.
+Limits: 250 MB a clip (`CLIP_MAX`), 3 GB together (`CLIP_TOTAL`, the oldest go first), 12 hours.
+
+Formats: an iPhone hands Safari's file input an H.264 video in a QuickTime `.mov` (seen at a game night: `vide/avc1`).
+The server serves `.mov` as `video/mp4`, the same family of container; Firefox and Chrome play it, also with the
+rotation of an upright video (checked in headless Firefox with an ffmpeg-made rotated `.mov`). HEVC is the risk: an
+Android phone set to "high efficiency" films HEVC, which Firefox on Linux cannot play. The TV then says the clip cannot
+be played here and moves on. `dev-kamera.html` (section 3) tells which one a phone films, and how fast it uploads.
+
+A TV nobody has clicked on may refuse to start a video with sound. It then plays without and asks for one click or key
+press on the TV. 🐢 plays at half speed without keeping the pitch: the voices go an octave down. A clip plays 40 s
+at most (`PLAY_MAX_S`); the phone warns who filmed longer.
+
 ## Files
 
 | File | Loaded by | Owns |
 |---|---|---|
 | `public/core/snap.js` | controller | the photo button: open the camera app, shrink, hand over a data URL → `window.Snap` |
+| `public/core/clip.js` | controller | the video button: open the camera app for a video, upload it with progress → `window.Clip` |
+| `clip-store.js` | server.js | the clips: upload, play with Range, drop and 💾 (screen only), the upload speed test |
 | `public/games/fotosalat/meta.js` | screen + controller | key, label, settings |
 | `public/games/fotosalat/rules.js` | screen (+ Node tests) | phases, dealing pictures, hearts, votes, the riddle's points → `window.FotoRules` |
 | `public/games/fotosalat/art.js`, `art/*.jpg` | screen | 27 public-domain paintings with title, painter, year |
 | `public/games/fotosalat/tasks.js` | screen | 60 hunt tasks |
+| `public/games/fotosalat/vtasks.js` | screen | 45 Filmdreh tasks: a few seconds each, in a living room, all pretending |
 | `public/games/fotosalat/screen.js` | screen | keeps the photos, phone protocol, stage, the 💾 album |
 | `public/games/fotosalat/controller.js` | controller | one view that shows what `fsState` says |
-| `public/dev-fotosalat.html` | — | TV harness with bots that send painted stand-ins; `?phone=1` adds the real phone UI |
-| `public/dev-kamera.html` | — | test page: do the photo button and the microphone work on this phone? |
+| `public/dev-fotosalat.html` | — | TV harness with bots that send painted stand-ins (clips recorded in the browser, or `?clips=` names already uploaded to the server); `?phone=1` adds the real phone UI |
+| `public/dev-kamera.html` | — | test page: do the photo button, the microphone and the video button work on this phone? How big are its clips, H.264 or HEVC, how fast do they upload? |
 | `test-fotosalat.js` | Node | rule tests against `rules.js` |
-| `test-fotosalat-flow.js` | Node/JSDOM | shell + phones end to end (the shrinking is replaced by a stand-in) |
+| `test-fotosalat-flow.js` | Node/JSDOM | shell + phones end to end (the shrinking and the clip upload are replaced by stand-ins) |
+| `test-clip-store.js` | Node | `clip-store.js` in the real server: who may upload, Range, drop, 💾, the temporary folder going with the server |
 
 `rules.js` knows no pictures. A photo is a handle (`ref`) there; `screen.js` maps handles
 to `Image` objects. Time comes in from outside in milliseconds.
@@ -73,6 +108,8 @@ A game is a list of phases, built from the settings:
 | Schnitzeljagd | (`task`, `gallery`) × rounds |
 | Mini-Lächeln | (`poker`, `smile`, `judge`) × rounds |
 | Kleinster Mund | (`mouth`, `mvote`) × rounds |
+| Filmdreh, each their own task or all the same | (`vshoot`, `kino`) × rounds |
+| Filmdreh, Reihum Regie | `vround` × rounds; when a round starts it becomes (`vdreh`, `kino`) for everybody there |
 | Bunte Tüte | `copy` (painting), `show`, `task`, `gallery`, `zshoot`, `riddle`, `poker`, `smile`, `judge`, `mouth`, `mvote` (five rounds) |
 
 Every game ends with `over`. A phase with nothing to show (nobody took a photo) is skipped.
@@ -80,6 +117,15 @@ Every game ends with `over`. A phase with nothing to show (nobody took a photo) 
 - **Photo phases** (`pose`, `copy`, `task`, `zshoot`, `poker`, `smile`, `mouth`) end when the time is up, 3 s after
   everybody has delivered, or when the host taps "Nicht mehr warten". A second photo
   replaces the first.
+- **Clip phases** (`vshoot`, `vdreh`) work the same, with 5 s after the last clip (a retake has to start uploading),
+  and the time being up waits for running uploads. A second clip replaces the first. In `vshoot` every phone has its own
+  task (`eigene`, nobody the same as another, a latecomer gets one too) or all the same (`gleich`). In `vdreh` one phone
+  directs and films, all the others act; only the director hands in a clip. A director who leaves ends the turn; who
+  left before their turn is skipped; who comes later directs from the next round on.
+- **kino:** one clip after the other, in random order (Reihum Regie: right after each turn, its one clip). The task alone
+  for 2.5 s, then the clip plays. When it has played (or after 40 s) it stays 6 s for 😂, then the next. The host can
+  replay it (🔁) or replay it at half speed with the deep voices (🐢), or go on (⏭). Everybody can tap 😂 as often as
+  they like, it flies over the TV; a player's first 😂 at somebody else's clip counts.
 - **Dealing:** nobody gets a painting somebody else had, as long as the 27 last (eight
   players, three rounds). A pose never goes back to who struck it; with one pose only its
   owner gets a painting instead.
@@ -116,6 +162,7 @@ Off: no hearts, no votes, no points, nobody wins. On:
 - riddle: 3, 2 or 1 points for calling it in the first, second or last third; 1 for the photographer
 - Mini-Lächeln: 3 points for the round's smallest smile, 1 for every other recognised smile
 - Kleinster Mund: a point for every pick, as in the hunt's gallery
+- Filmdreh: a point for every player whose 😂 the clip got (Reihum Regie: for the director)
 - the highest score is reported to the evening scoreboard
 
 ## Phone protocol
@@ -126,6 +173,10 @@ Phone → screen:
 |---|---|
 | `fsHello` | the phone entered the game or reloaded: answer with `fsState` (and `fsTpl`) |
 | `fsPhoto {url, key}` | a photo: a JPEG data URL, at most 600 000 characters, for the phase `key` the camera was opened in |
+| `fsClip {clip, key}` | Filmdreh: my clip is on the server under this name (`/^[A-Za-z0-9_-]{1,64}$/`), for the phase `key` |
+| `fsUp {p, key}` | Filmdreh: my upload is this far (0..1); sent at the start, every 10 %, and every 3 s |
+| `fsLaugh {key, i}` | kino: 😂 at clip `i` |
+| `fsKino {what, tok}` | kino, host only: `again` (🔁) or `slow` (🐢) |
 | `fsFocus {x, y, key}` | zoom riddle: where on my photo the zoom starts (0..1) |
 | `fsHeart {tok}`, `fsVote {id, key}` | scoring; `fsVote` is also the pick in Kleinster Mund, where it is always on |
 | `fsGuess {id, tok}` | riddle, photographer only: who called it (0: nobody) |
@@ -153,7 +204,9 @@ Screen → phone:
 Per phase `fsState` also carries: `left`, `done`, `count`, `of` (photo phases); `tpl`
 (`{art, title, by}` or `{pose, by}`); `task`; `focus`; `i`, `n`, `step`, `mine`,
 `hearted` (show); `options`, `voted` (gallery); `owner`, `byName`, `options`, `solved`,
-`solvedName` (riddle); `i`, `n`, `step` (0 vote, 1 verdict, 2 round result), then in steps 0
+`solvedName` (riddle); `task`, `dreh`, `wait` (the time is up, uploads are waited for), and in `vdreh` also `by`,
+`byName` (the director), `mine`, `turn`, `turns` (clip phases); `i`, `n`, `step` (0 title, 1 playing, 2 played), `by`,
+`byName`, `mine`, `task`, `laughed`, `laughs`, `slow`, `plays`, `dreh` (kino); `i`, `n`, `step` (0 vote, 1 verdict, 2 round result), then in steps 0
 and 1 `by`, `byName`, `mine`, `voted` (true, false or null), `count`, `of` and from the verdict
 `yes`, `no`, `ok`, in step 2 `best`, `bestNames`, `smallest`, `result` (`{yes, no, ok}` of my
 own smile or null) (judge); `step` (0 vote, 1 result), in step 0 `options`, `voted`, `count`,
@@ -165,13 +218,16 @@ own smile or null) (judge); `step` (0 vote, 1 result), in step 0 `options`, `vot
 The shell's save button builds one picture from everything photographed: pairs side by
 side, hunt photos with their task, riddle photos, straight face and smile side by side with
 their tally, mouths with their picks. Offered from the first show on.
+With clips, it also asks the server to copy them into `videos/` on the computer that runs the game (see "How a clip
+gets to the TV"); the TV says in which folder. The button says what it saves (`saveLabel()` of the game).
 
 ## Tunables
 
 Top of `rules.js`: grace period, show and gallery times, zoom time and start factor, the
-Mini-Lächeln vote, verdict and result times and its points, the Kleinster-Mund vote time.
-`screen.js`: `FLICKER_MS`.
-`core/snap.js`: `MAX` and `QUALITY`.
+Mini-Lächeln vote, verdict and result times and its points, the Kleinster-Mund vote time, Filmdreh's grace period,
+upload waits, title and after-clip times.
+`screen.js`: `FLICKER_MS`, `PLAY_MAX_S`, `SLOW`, `LAUGH_GAP_MS`.
+`core/snap.js`: `MAX` and `QUALITY`. `core/clip.js` and `clip-store.js`: the size limit of a clip.
 
 ## The paintings
 
@@ -209,6 +265,9 @@ Gothic was published in 1930. The files are copies from Wikimedia Commons, scale
 | Bar in den Folies-Bergère | Édouard Manet, 1882 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Edouard_Manet,_A_Bar_at_the_Folies-Berg%C3%A8re.jpg) |
 
 ## Not in version 1
+Filmdreh: no round in Bunte Tüte yet, and no conversion of HEVC clips on the server (ffmpeg could, on a computer that
+has it). Filmdreh has not been played with real phones yet: whether a phone throws the page away while its camera app
+films (it then reloads and the clip is lost) is the open question.
 
 Photo telephone (word → photo → guess → photo, the flow of Drawing Evolution), describing a
 word with a photo while letters appear, mixing faces. iPhones are expected to work the same

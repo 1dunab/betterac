@@ -368,4 +368,128 @@ for (let seed = 1; seed <= 30; seed++) {
   ok(seen.every(a => a >= 0 && a < ART.length), 'after that they come round again');
 }
 
+// ================= Filmdreh =================
+const VTASKS = require('./public/games/fotosalat/vtasks.js');
+ok(VTASKS.length >= 40 && new Set(VTASKS).size === VTASKS.length && VTASKS.every(t => typeof t === 'string' && t.length > 10 && t.length <= 110), 'at least 40 different clip tasks, two lines on the TV at most');
+eq(kinds({ spiel: 'film', dreh: 'eigene', runden: 2 }), 'vshoot kino vshoot kino over', 'Filmdreh: film, then the cinema');
+eq(kinds({ spiel: 'film', dreh: 'gleich', runden: 1 }), 'vshoot kino over', 'all the same task: the same phases');
+eq(kinds({ spiel: 'film', dreh: 'reihum', runden: 2 }), 'vround vround over', 'Reihum Regie: one marker per round, the turns come when it starts');
+const mkv = (cfg, ids, seed) => { const g = R.create({ ids: ids || [1, 2, 3], cfg: Object.assign({ zeit: 60, spiel: 'film' }, cfg), arts: ART.length, tasks: TASKS.length, vtasks: VTASKS.length, seed: seed || 5 }); g.start(0); return g; };
+let clipNo = 500;
+{ // ---- each their own task ----
+  const g = mkv({ dreh: 'eigene', runden: 2, wertung: 'an' }), st = g.state;
+  ok(g.cfg.dreh === 'eigene' && R.create({ ids: [1], cfg: { spiel: 'film', dreh: 'quatsch' } }).cfg.dreh === 'eigene', 'eigene is the default and what an unknown value becomes');
+  eq(st.phase.kind, 'vshoot', 'start: filming');
+  const t = st.phase.tasks;
+  ok(Object.keys(t).length === 3 && new Set(Object.values(t)).size === 3 && Object.values(t).every(x => x >= 0 && x < VTASKS.length), 'everybody gets a task of their own');
+  eq(g.view(2, 1000).task, t[2], 'the phone is told its own task');
+  ok(g.view(2, 1000).dreh === 'eigene' && g.view(2, 1000).wait === false && g.view(2, 1000).left === 59000, 'and how the round works, and its time');
+  ok(!g.photo(1, 1, 10).ok, 'a photo does not count in a video round');
+  let r = g.clip(1, ++clipNo, 10);
+  ok(r.ok && r.old === undefined && st.phase.shots[1] === clipNo, 'a clip arrives');
+  r = g.clip(1, ++clipNo, 20);
+  ok(r.ok && r.old === clipNo - 1, 'a second clip replaces the first and hands back the old one');
+  g.join(4);
+  ok(st.phase.tasks[4] >= 0 && !Object.values(t).slice(0, 3).includes(st.phase.tasks[4]), 'a latecomer gets a task too, none of the others\'');
+  g.leave(4, 30);
+  g.clip(2, ++clipNo, 1000); g.clip(3, ++clipNo, 1000);
+  eq(st.phase.until, 1000 + R.VGRACE_MS, 'everybody has a clip: a few seconds for a retake, then on');
+  g.step(1000 + R.VGRACE_MS);
+  eq(st.phase.kind, 'kino', 'the cinema');
+  const k = st.phase;
+  ok(k.items.length === 3 && k.items.every(it => it.task === t[it.id] && it.ref >= 500 && it.round === 1) && k.step === 0, 'three clips, each with its task');
+  ok(st.clips.length === 3, 'they are kept for 💾');
+  const v0 = g.view(k.items[0].id, 7000);
+  ok(v0.phase === 'kino' && v0.i === 1 && v0.n === 3 && v0.step === 0 && v0.mine === true && v0.task === k.items[0].task, 'the phones know which clip is on');
+  ok(g.laugh(1) === false, 'no 😂 during the title');
+  ok(!g.ended(7000), 'and no end of a clip that is not playing');
+  g.step(6000 + R.TITLE_MS);
+  eq(k.step, 1, 'after the title the clip plays');
+  const owner = k.items[0].id, other = [1, 2, 3].find(x => x !== owner), third = [1, 2, 3].find(x => x !== owner && x !== other);
+  eq(g.laugh(owner), 'fun', 'laughing at your own clip only flies over the TV');
+  eq(g.laugh(other), 'point', 'a laugh from somebody else counts');
+  eq(g.laugh(other), 'fun', 'once per clip');
+  eq(st.score[owner], 1, 'with scoring: a point per laughing player');
+  ok(g.replay(true, 9000) && k.step === 1 && k.slow === true && k.plays === 1, 'the host replays it in slow motion');
+  ok(g.ended(12000) && k.step === 2, 'the TV says it has played to the end');
+  ok(g.view(third, 12000).laughs === 1 && g.view(other, 12000).laughed === true && g.view(third, 12000).laughed === false, 'the phones know who laughed');
+  eq(g.laugh(third), 'point', 'laughing after the end still counts');
+  ok(g.replay(false, 13000) && k.step === 1 && !k.slow && k.plays === 2, 'once more at normal speed');
+  g.ended(14000); g.step(14000 + R.END_MS);
+  ok(k.i === 1 && k.step === 0 && k.plays === 0 && !k.slow, 'a while after the end: the next clip, from its title');
+  g.step(14000 + R.END_MS + R.TITLE_MS);
+  g.step(14000 + R.END_MS + R.TITLE_MS + R.CLIP_MAX_MS);
+  eq(k.step, 2, 'a clip whose end never comes stops after a while');
+  g.skip(200000);
+  eq(k.i, 2, 'the host skips to the next clip');
+  g.skip(200001);
+  ok(st.phase.kind === 'vshoot' && st.phase.round === 2, 'after the last clip: round 2');
+  ok(Object.values(st.phase.tasks).every(x => !Object.values(t).includes(x)), 'with new tasks');
+}
+{ // ---- all the same task; uploads are waited for ----
+  const g = mkv({ dreh: 'gleich', runden: 1 }), st = g.state, ph = st.phase;
+  ok(ph.task >= 0 && ph.tasks === undefined && [1, 2, 3].every(id => g.view(id, 0).task === ph.task), 'everybody films the same task');
+  ok(g.upload(1, 0.3, 50000) && !g.upload(9, 0.3, 50000), 'a player reports their upload; a stranger does not');
+  const rev = st.rev;
+  g.upload(1, 0.5, 58000);
+  eq(st.rev, rev, 'progress reports do not bother the phones');
+  ok(g.uploads(58000).length === 1 && g.uploads(58000)[0].p === 0.5, 'the TV sees the running upload');
+  g.step(60000);
+  ok(st.phase === ph && ph.waiting === true && g.view(2, 60000).wait === true && st.rev > rev, 'time is up while an upload runs: the round waits, and the phones are told');
+  g.upload(1, 0.9, 70000);
+  g.step(80000);
+  eq(st.phase, ph, 'still waiting while progress comes in');
+  g.step(70000 + R.UP_STALE_MS);
+  ok(st.phase.kind === 'over', 'no word from the upload for a while: on (nobody had a clip, so no cinema)');
+  const g2 = mkv({ dreh: 'gleich', runden: 1 });
+  g2.clip(2, ++clipNo, 100);
+  for (let t = 50000; t < 60000 + R.UP_MAX_MS; t += 5000) { g2.upload(1, 0.1, t); g2.step(t); }
+  eq(g2.state.phase.kind, 'vshoot', 'an upload that keeps running is waited for …');
+  g2.upload(1, 0.1, 60000 + R.UP_MAX_MS); g2.step(60000 + R.UP_MAX_MS);
+  ok(g2.state.phase.kind === 'kino' && g2.state.phase.items.length === 1, '… but not forever');
+  const g3 = mkv({ dreh: 'gleich', runden: 1 });
+  g3.clip(1, ++clipNo, 100); g3.upload(2, 0.5, 59000); g3.step(60000);
+  ok(g3.state.phase.kind === 'vshoot', 'the time is up, Ben is still uploading');
+  g3.clip(2, ++clipNo, 61000); g3.leave(3, 61000);
+  ok(g3.state.phase.until === 60000 && g3.uploads(61000).length === 0, 'his clip arrives, Cleo leaves');
+  g3.step(61001);
+  ok(g3.state.phase.kind === 'kino' && g3.state.phase.items.every(it => it.task === g3.state.lastTasks[it.id]), 'nothing to wait for: the cinema, all with the same task');
+}
+{ // ---- Reihum Regie ----
+  const g = mkv({ dreh: 'reihum', runden: 2, wertung: 'an' }, [1, 2, 3]), st = g.state;
+  let ph = st.phase;
+  ok(ph.kind === 'vdreh' && ph.dir === 1 && ph.turn === 1 && ph.turns === 3 && ph.task >= 0, 'the first player directs');
+  const v1 = g.view(1, 0), v2 = g.view(2, 0);
+  ok(v1.mine && !v2.mine && v2.by === 1 && v2.task === ph.task && v2.turn === 1 && v2.turns === 3 && v2.of === 1 && v2.count === 0, 'everybody sees who directs and the task');
+  ok(!g.clip(2, ++clipNo, 10).ok && !g.upload(2, 0.5, 10), 'an actor cannot hand in a clip');
+  ok(!g.photo(1, 1, 10).ok, 'nor a photo');
+  g.clip(1, ++clipNo, 1000);
+  ok(ph.until === 1000 + R.VGRACE_MS && g.view(3, 1000).count === 1, 'the director\'s clip is in: a few seconds, then on');
+  g.step(1000 + R.VGRACE_MS);
+  ok(st.phase.kind === 'kino' && st.phase.items.length === 1 && st.phase.items[0].id === 1 && st.phase.items[0].task === ph.task, 'right away the cinema, with that one clip');
+  g.join(4);
+  g.skip(10000);
+  ph = st.phase;
+  ok(ph.kind === 'vdreh' && ph.dir === 2 && ph.turn === 2, 'the next director');
+  g.skip(11000);
+  ok(st.phase.kind === 'vdreh' && st.phase.dir === 3, 'nobody filmed: no cinema, the next director');
+  g.leave(3, 12000);
+  ok(st.phase.kind === 'vdreh' && st.phase.round === 2 && st.phase.dir === 1, 'the director leaves: their turn is over, round 2 begins');
+  ph = st.phase;
+  ok(ph.turns === 3 && JSON.stringify(st.plan.filter(p => p.kind === 'vdreh' && p.round === 2).map(p => p.dir)) === '[1,2,4]', 'round 2: who is there directs, the latecomer too');
+  g.leave(2, 12500);
+  g.skip(13000);
+  ok(st.phase.kind === 'vdreh' && st.phase.dir === 4, 'a director who left before their turn is skipped');
+  g.clip(4, ++clipNo, 14000); g.skip(14001);
+  eq(st.phase.kind, 'kino', 'Dino\'s clip');
+  g.skip(14002);
+  ok(st.phase.kind === 'over', 'the end');
+}
+{ // ---- a clip phase that nobody delivers to has no cinema; kino taps from nobody ----
+  const g = mkv({ dreh: 'eigene', runden: 1 });
+  ok(g.replay(false, 0) === false && g.ended(0) === false && g.laugh(1) === false, 'replay, end and 😂 only in the cinema');
+  g.skip(10);
+  eq(g.state.phase.kind, 'over', 'no clips: straight to the end');
+}
+
 console.log(process.exitCode ? '❌ Fotosalat-Regeln fehlgeschlagen' : '✅ Fotosalat: ' + checks + ' Regel-Checks bestanden');

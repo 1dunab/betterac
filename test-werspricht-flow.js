@@ -42,7 +42,7 @@ const phone = (l) => ({
   shown(id) { return this.$(id).style.display !== 'none'; },
   // the recorder app "returns" a file: the hidden input changes
   async record(clip, kind) {
-    const w = cs[l].window, list = w.document.querySelectorAll('input[type=file][accept="' + (kind || 'audio') + '/*"]'), inp = list[list.length - 1];   // each voice game has its own; this game's come last
+    const w = cs[l].window, list = w.document.querySelectorAll('input[type=file][accept="' + (kind || 'audio') + '/*"]:not([data-clip])'), inp = list[list.length - 1];   // each voice game has its own; this game's come last
     w.__next = clip || tone(300);
     Object.defineProperty(inp, 'files', { value: [{ name: 'x.m4a', type: 'audio/x-m4a', size: 9 }], configurable: true });
     inp.dispatchEvent(new w.Event('change'));

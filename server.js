@@ -11,6 +11,9 @@ const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, 'public');
 // Bandsalat's template folder, saved songs and recordings; only the screen (its secret) may write
 const bandsalat = require('./bandsalat-store')({ publicDir: PUBLIC, rootDir: __dirname, isScreen: (s) => typeof s === 'string' && !!screenSecret && s === screenSecret });
+// Fotosalat's video clips: uploaded by a phone (its id and secret), played by the TV, kept on this computer with 💾
+const clips = require('./clip-store')({ rootDir: __dirname, isScreen: (s) => typeof s === 'string' && !!screenSecret && s === screenSecret,
+  isPhone: (id, s) => Number.isInteger(id) && id > 0 && typeof s === 'string' && s.length > 0 && secrets.get(id) === s });
 const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css' };
 
 // --- Statischer Datei-Server fuer screen.html / controller.html / shim ---
@@ -39,6 +42,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (bandsalat(req, res, urlPath)) return;
+  if (clips(req, res, urlPath)) return;
   // Landing page instead of the screen: online, a stray click on the bare URL
   // would otherwise take over the one screen slot.
   if (urlPath === '/') urlPath = '/index.html';

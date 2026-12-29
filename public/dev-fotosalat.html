@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Fotosalat Dev</title>
 <!-- Fotosalat without lobby or phones: bots send painted placeholder photos, give hearts, vote and solve riddles.
-     ?spiel=nachmachen|zoom|jagd|laecheln|mund|mix  ?vorlagen=mix|gemaelde|posen  ?runden=1..6  ?zeit=<s>  ?wertung=an|aus  ?n=2..8
+     ?spiel=nachmachen|zoom|jagd|laecheln|mund|film|mix  ?vorlagen=mix|gemaelde|posen  ?dreh=eigene|gleich|reihum
+     ?runden=1..6  ?zeit=<s>  ?wertung=an|aus  ?n=2..8
+     Filmdreh: the bots film a short painted clip in the browser (MediaRecorder), or with ?clips=<name>,<name> they hand in
+     clips already uploaded to this server (POST /api/clip with the screen's secret), so the TV plays them from the server.
      ?phone=1  adds the real phone UI as player 1 (at a desk the photo button opens a file picker: pick any picture)
      ?only=1   the phone alone (for screenshots)   ?host=0  the phone is not the host   ?auto=1  a bot taps "weiter" for the host
      ?album=1  shows the picture the 💾 button would save
@@ -41,6 +44,7 @@
 <script>window.__AC_ROLE__ = 'screen';</script>
 <script src="core/sfx.js"></script>
 <script src="core/snap.js"></script>
+<script src="core/clip.js"></script>
 <script src="core/game-registry.js"></script>
 <script>
   // Shell-Stubs für beide Seiten: der Fernseher und (mit ?phone=1) ein Handy auf derselben Seite
@@ -79,6 +83,7 @@
 <script src="games/fotosalat/rules.js"></script>
 <script src="games/fotosalat/art.js"></script>
 <script src="games/fotosalat/tasks.js"></script>
+<script src="games/fotosalat/vtasks.js"></script>
 <script src="games/fotosalat/screen.js"></script>
 <script src="games/fotosalat/controller.js"></script>
 <script>
@@ -100,6 +105,23 @@
     let fake = 1000;
     if (simMs > 0) performance.now = () => fake;
 
+    // Filmdreh without a server: clips made here live as blob URLs; the real phone's upload is a stand-in
+    const devClips = {};
+    let devClipNo = 0;
+    window.__fotoClipUrl = (clip) => devClips[clip] || 'clips/' + encodeURIComponent(clip);
+    window.Clip.upload = (file, o) => {
+      let stop = false;
+      const p = new Promise((ok, no) => {
+        let k = 0;
+        const t = setInterval(() => {
+          if (stop) { clearInterval(t); const e = new Error('abgebrochen'); e.name = 'AbortError'; no(e); return; }
+          k += 0.25; if (o.onProgress) o.onProgress(Math.min(1, k));
+          if (k >= 1) { clearInterval(t); const id = 'dev' + (++devClipNo); devClips[id] = URL.createObjectURL(file); ok({ clip: id, size: file.size }); }
+        }, 300);
+      });
+      p.abort = () => { stop = true; };
+      return p;
+    };
     $('phone').appendChild($('v-fotosalat'));
     if (HUMAN) document.body.classList.add('phone');
     if (q.get('only')) document.body.classList.add('only');
@@ -107,7 +129,7 @@
 
     const game = window.GAMES.fotosalat();
     window.__game = game;
-    game.start(Object.keys(players).map(Number), { spiel: q.get('spiel') || 'nachmachen', vorlagen: q.get('vorlagen') || 'mix',
+    game.start(Object.keys(players).map(Number), { spiel: q.get('spiel') || 'nachmachen', vorlagen: q.get('vorlagen') || 'mix', dreh: q.get('dreh') || 'eigene',
       runden: +q.get('runden') || 3, zeit: +q.get('zeit') || 90, wertung: q.get('wertung') || 'aus' });
     const st = () => game._debug().state;
     const say = (id, m) => game.onMessage(id, m);
@@ -127,6 +149,27 @@
       return c.toDataURL('image/jpeg', 0.7);
     }
 
+    // ---- a painted stand-in for a clip: 2.5 s of the bot's colour with a bouncing emoji, recorded in the browser ----
+    const CLIPS = (q.get('clips') || '').split(',').filter(Boolean);
+    function fakeClip(id, ph) {
+      return new Promise((ok) => {
+        if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { ok(null); return; }
+        const c = document.createElement('canvas'); c.width = 640; c.height = 360;
+        const g = c.getContext('2d'), rec = new MediaRecorder(c.captureStream(30)), parts = [], t0 = performance.now();
+        rec.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+        rec.onstop = () => { const name = 'bot' + id + '-' + (++devClipNo); devClips[name] = URL.createObjectURL(new Blob(parts, { type: rec.mimeType || 'video/webm' })); ok(name); };
+        (function paint() {
+          const k = (performance.now() - t0) / 2500;
+          g.fillStyle = players[id].color; g.fillRect(0, 0, 640, 360);
+          g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '120px sans-serif';
+          g.fillText(['🏃', '🚪', '😱', '🤸', '🎬'][(id + ph.round) % 5], 100 + 440 * k, 160 - Math.abs(Math.sin(k * 12)) * 80);
+          g.font = 'bold 34px sans-serif'; g.fillStyle = '#fff'; g.fillText(nameOf(id) + ' · Clip', 320, 320);
+          if (k < 1) requestAnimationFrame(paint); else rec.stop();
+        })();
+        rec.start();
+      });
+    }
+
     // ---- bots ----
     const SHOOT = ['pose', 'copy', 'task', 'zshoot', 'poker', 'smile', 'mouth'];
     const botIds = Object.keys(players).map(Number).filter(id => id !== HUMAN);
@@ -138,7 +181,14 @@
       const age = now - keyAt;
       botIds.forEach((id, k) => {
         if (done[id]) return;
-        if (SHOOT.includes(ph.kind) && age > 1500 + k * 900) {
+        if ((ph.kind === 'vshoot' || (ph.kind === 'vdreh' && ph.dir === id)) && age > 1500 + k * 900) {
+          done[id] = 1; say(id, { t: 'fsUp', p: 0.2 });
+          const at = s.at;
+          if (CLIPS.length) setTimeout(() => { if (st().at === at) say(id, { t: 'fsClip', clip: CLIPS[(id - 1) % CLIPS.length] }); }, 700);
+          else fakeClip(id, ph).then(name => { if (name && st().at === at) say(id, { t: 'fsClip', clip: name }); });
+        }
+        else if (ph.kind === 'kino' && ph.step > 0 && ph.items[ph.i].id !== id && Math.random() < 0.015) say(id, { t: 'fsLaugh' });
+        else if (SHOOT.includes(ph.kind) && age > 1500 + k * 900) {
           done[id] = 1; say(id, { t: 'fsPhoto', url: fakePhoto(id, ph) });
           if (ph.kind === 'zshoot') say(id, { t: 'fsFocus', x: 0.5, y: 0.5 });
         } else if (ph.kind === 'show' && ph.step === 1 && age > 600 + k * 300) { done[id] = 1; if ((id + ph.i) % 3) say(id, { t: 'fsHeart' }); }

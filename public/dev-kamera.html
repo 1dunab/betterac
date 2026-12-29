@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kamera- und Mikrofon-Test</title>
-<!-- Test page for a phone: which ways to get a photo and a voice recording into the page work on this device?
+<!-- Test page for a phone: which ways to get a photo, a voice recording and a video into the page work on this device?
+     The video part answers what Fotosalat's Filmdreh needs to know: how big is a clip from this phone, H.264 or HEVC
+     (not every TV browser plays HEVC), how fast does it upload over this Wi-Fi (POST /api/clip/test, thrown away).
      Open it once over the home Wi-Fi (http://<ip>:3000/dev-kamera.html) and once over https (Render).
      Decides how Fotosalat takes photos and how Rückwärtsgang records (.plans/fotosalat, .plans/rueckwaerts).
      ?selftest=1 runs photo shrinking and the audio maths on made-up data (no camera, no microphone),
@@ -26,7 +28,7 @@
 </style>
 </head>
 <body>
-<h1>📸🎤 Kamera- und Mikrofon-Test</h1>
+<h1>📸🎤🎥 Kamera-, Mikrofon- und Video-Test</h1>
 <p class="muted" id="where"></p>
 
 <section>
@@ -56,12 +58,25 @@
 </section>
 
 <section>
-  <h2>3 · Ergebnis</h2>
+  <h2>3 · Video</h2>
+  <p class="muted">Für den Filmdreh in Fotosalat. Film ein paar Sekunden, so wie im Spiel. Danach siehst du, wie groß das Video ist,
+    ob der Fernseher es abspielen kann und wie schnell es übers WLAN geht.</p>
+  <div class="row"><button id="vid">🎥 Video aufnehmen</button><button id="vidSelfie">🤳 Selfie-Video</button></div>
+  <input id="inVid" type="file" accept="video/*" capture="environment" hidden>
+  <input id="inVidSelfie" type="file" accept="video/*" capture="user" hidden>
+  <div id="outVid" class="out"></div>
+  <div id="outUp" class="out"></div>
+  <video id="vidPlay" controls playsinline hidden style="display:block; max-width:100%; max-height:50vh; border-radius:10px; margin-top:8px; background:#000"></video>
+</section>
+
+<section>
+  <h2>4 · Ergebnis</h2>
   <p class="muted">Diesen Text brauche ich: kopieren oder abfotografieren.</p>
   <textarea id="sum" readonly></textarea>
   <button id="copy">📋 Kopieren</button>
 </section>
 
+<script src="core/movaudio.js"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -69,7 +84,7 @@
   const MAX_SIDE = 720, JPEG = 0.72;        // what Fotosalat would send
   const REC_SEC = 3, PACK_RATE = 16000;     // what Rückwärtsgang would send: 16 kHz, 16 bit, mono
   const secure = window.isSecureContext === true;
-  const res = { foto: 'nicht probiert', a: 'nicht probiert', b1: 'nicht probiert', b2: 'nicht probiert', reload: 'nein' };
+  const res = { foto: 'nicht probiert', a: 'nicht probiert', b1: 'nicht probiert', b2: 'nicht probiert', vid: 'nicht probiert', up: 'nicht probiert', reload: 'nein' };
 
   $('where').textContent = 'Geöffnet über ' + location.protocol.replace(':', '') + ' (' + location.host + '). '
     + (secure ? 'Der Browser hält das für sicher: das Live-Mikrofon darf gehen.' : 'Der Browser hält das nicht für sicher: das Live-Mikrofon wird hier nicht gehen. Genau das soll der Test zeigen.');
@@ -83,6 +98,8 @@
       'Mikro A (live): ' + res.a,
       'Mikro B1 (Ton-App): ' + res.b1,
       'Mikro B2 (Video-App): ' + res.b2,
+      'Video: ' + res.vid,
+      'Upload: ' + res.up,
       'Neu geladen nach Kamera/Aufnahme: ' + res.reload
     ].join('\n');
   }
@@ -234,6 +251,63 @@
   });
   summary();
 
+  // ---------- Video (Fotosalat, Filmdreh) ----------
+  const mb = (n) => (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
+  function videoInfo(file, url) {
+    return new Promise((ok) => {
+      const v = $('vidPlay');
+      let done = false;
+      const fin = (r) => { if (!done) { done = true; ok(r); } };
+      v.onloadedmetadata = () => fin({ d: v.duration, w: v.videoWidth, h: v.videoHeight });
+      v.onerror = () => fin({ err: v.error ? 'Fehler ' + v.error.code : 'Fehler' });
+      setTimeout(() => fin({ late: true }), 8000);
+      v.hidden = false; v.src = url;
+    });
+  }
+  async function codecOf(file) {
+    try {
+      const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+      if (head[0] === 0x1a && head[1] === 0x45) return 'WebM';
+      if (!window.MovAudio || !MovAudio.looksLike(head)) return '?';
+      const list = MovAudio.tracks(await file.arrayBuffer());
+      return list.join(', ') || 'keine Spuren';
+    } catch (e) { return '? (' + e.message + ')'; }
+  }
+  function uploadTest(file) {
+    say('outUp', 'warn', '📤 Lade hoch …');
+    const xhr = new XMLHttpRequest(), t0 = performance.now();
+    xhr.open('POST', '/api/clip/test');
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) say('outUp', 'warn', '📤 Lade hoch … ' + Math.round(e.loaded / e.total * 100) + ' %'); };
+    xhr.onload = () => {
+      const s = (performance.now() - t0) / 1000;
+      if (xhr.status !== 200) { res.up = '❌ Server sagt ' + xhr.status; say('outUp', 'bad', res.up); summary(); return; }
+      const mbit = file.size * 8 / 1e6 / s;
+      res.up = (s < 15 ? '✅ ' : '⚠️ ') + mb(file.size) + ' in ' + s.toFixed(1).replace('.', ',') + ' s (' + Math.round(mbit) + ' Mbit/s)';
+      say('outUp', s < 15 ? 'ok' : 'warn', res.up + (s < 15 ? '' : '\nDas ist langsam. Im Spiel lieber kürzer filmen.'));
+      summary();
+    };
+    xhr.onerror = () => { res.up = '❌ Upload fehlgeschlagen' + (location.protocol === 'file:' ? ' (Seite muss vom Server kommen)' : ''); say('outUp', 'bad', res.up); summary(); };
+    xhr.send(file);
+  }
+  async function gotVideo(file, what) {
+    closed();
+    if (!file) { res.vid = '❌ kein Video zurückbekommen'; say('outVid', 'bad', res.vid); summary(); return; }
+    const url = URL.createObjectURL(file);
+    const [info, codec] = await Promise.all([videoInfo(file, url), codecOf(file)]);
+    const hevc = /hvc1|hev1/.test(codec), h264 = /avc1|avc3/.test(codec);
+    const len = info.d && isFinite(info.d) ? info.d.toFixed(1).replace('.', ',') + ' s' : 'Länge unbekannt';
+    res.vid = (hevc ? '⚠️ ' : info.err ? '❌ ' : '✅ ') + what + ' ' + mb(file.size) + ', ' + (file.type || 'Typ ?') + ', ' + len + (info.w ? ', ' + info.w + '×' + info.h : '') + ', Spuren: ' + codec;
+    const hint = hevc ? '\nHEVC: Nicht jeder Fernseher-Browser spielt das ab (Firefox unter Linux zum Beispiel nicht). Am besten in der Kamera-App „Hocheffizient“ oder „HEVC“ ausschalten (iPhone: Einstellungen → Kamera → Formate → „Maximale Kompatibilität“).'
+      : h264 ? '\nH.264: Das spielt jeder Fernseher ab.' : info.err ? '\nDas Handy kann sein eigenes Video nicht abspielen.' : '';
+    say('outVid', hevc ? 'warn' : info.err ? 'bad' : 'ok', res.vid + hint + (info.d > 40 ? '\nIm Spiel zeigt der Fernseher nur die ersten 40 Sekunden.' : ''));
+    summary();
+    uploadTest(file);
+  }
+  [['vid', 'inVid', 'Video'], ['vidSelfie', 'inVidSelfie', 'Selfie-Video']].forEach(([btn, inp, what]) => {
+    $(btn).addEventListener('click', () => { opening(what); $(inp).value = ''; $(inp).click(); });
+    $(inp).addEventListener('change', () => gotVideo($(inp).files[0], what));
+  });
+
   // ---------- Selbsttest ohne Kamera und Mikrofon ----------
   if (q.get('selftest')) (async () => {
     const c = document.createElement('canvas'); c.width = 2400; c.height = 1800;
@@ -245,6 +319,15 @@
     for (let i = rate / 2; i < rate * 1.5; i++) { const t = (i - rate / 2) / rate; x[i] = 0.3 * t * Math.sin(2 * Math.PI * (300 + 500 * t) * t); }
     gotClip('b1', 'outB1', x, rate, 'Selbsttest');
     if (q.get('selftest') === 'live') $('micA').click();
+    // a second of painted video, recorded in the browser: the video part's reading and upload without a camera
+    if (window.MediaRecorder && c.captureStream) {
+      const v = document.createElement('canvas'); v.width = 320; v.height = 180;
+      const vg = v.getContext('2d'), rec = new MediaRecorder(v.captureStream(25)), parts = [], t0 = performance.now();
+      rec.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+      rec.onstop = () => gotVideo(new File(parts, 'selbsttest.webm', { type: 'video/webm' }), 'Selbsttest');
+      (function paint() { const k = (performance.now() - t0) / 1000; vg.fillStyle = 'hsl(' + k * 360 + ',70%,50%)'; vg.fillRect(0, 0, 320, 180); if (k < 1) requestAnimationFrame(paint); else rec.stop(); })();
+      rec.start();
+    }
   })();
 })();
 </script>

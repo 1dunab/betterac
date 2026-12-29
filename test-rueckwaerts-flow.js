@@ -43,7 +43,7 @@ const phone = (l) => ({
   shown(id) { return this.$(id).style.display !== 'none'; },
   // the recorder app "returns" a file: the hidden input changes
   async record(clip, kind) {
-    const w = cs[l].window, inp = w.document.querySelector('input[type=file][accept="' + (kind || 'audio') + '/*"]');
+    const w = cs[l].window, inp = w.document.querySelector('input[type=file][accept="' + (kind || 'audio') + '/*"]:not([data-clip])');   // not Fotosalat's video button
     w.__next = clip || tone(300);
     Object.defineProperty(inp, 'files', { value: [{ name: 'x.m4a', type: 'audio/x-m4a', size: 9 }], configurable: true });
     inp.dispatchEvent(new w.Event('change'));

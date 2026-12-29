@@ -58,6 +58,8 @@ const throws = (fn) => { try { fn(); return null; } catch (e) { return e; } };
   const e = throws(() => M.extract(media('silent-video.mov')));
   ok(e && e.name === 'NoSound' && /keine Tonspur/.test(e.message) && /vide/.test(e.message), 'a video without a sound track says so (NoSound), and which tracks it has: ' + (e && e.message));
   ok(throws(() => M.extract(new Uint8Array(100))), 'zeros are no movie');
+  ok(JSON.stringify(M.tracks(media('voice-iphone.mov'))) === '["vide/avc1","soun/mp4a"]' && M.tracks(media('silent-video.mov')).every(t => !/^soun/.test(t)) && M.tracks(new Uint8Array(100)).length === 0,
+    'tracks() lists what a file has (dev-kamera.html tells H.264 from HEVC with it)');
   const cut = media('voice-iphone.mov'), half = cut.subarray(0, cut.length >> 1);
   ok(throws(() => M.extract(half)), 'half a file (moov at the end is missing) fails cleanly');
   ok(throws(() => M.toADTS({ aot: 5, rate: 44100, channels: 2, frames: [] })), 'HE-AAC does not fit into ADTS');

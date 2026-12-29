@@ -291,6 +291,127 @@ const join = (p, name) => { p.$('nameInput').value = name; p.$('joinBtn').click(
   await start({ spiel: 'jagd', runden: 1, zeit: 180, wertung: 'aus' });
   check(fileInput(p2).getAttribute('capture') === 'environment', 'other mini-games open the back camera again');
 
+  // ================= Filmdreh: clips go to the server by HTTP, the TV only hears their names =================
+  // JSDOM has no server here: each phone's upload is a stand-in that reports half way, then hands back a clip name
+  // (or fails, when told to); the screen's fetch (dropping and keeping clips) is recorded.
+  {
+  const uploads = [], fetches = [];
+  w.HTMLMediaElement.prototype.load = () => {};
+  [p1, p2, p4].forEach(p => {
+    p.dom.window.HTMLMediaElement.prototype.load = () => {};
+    p.dom.window.Clip.upload = (file, o) => {
+      const call = { p: p.l, file, o, aborted: false };
+      uploads.push(call);
+      let rej;
+      const pr = new Promise((res, rj) => {
+        rej = rj;
+        setTimeout(() => {
+          if (call.aborted) return;
+          if (o.onProgress) o.onProgress(0.5);
+          setTimeout(() => { if (call.aborted) return; if ((p.behave || []).shift() === 'fail') rj(new Error('Das Senden hat nicht geklappt. Ist das WLAN noch da?')); else res({ clip: 'clip-' + p.l + '-' + uploads.length, size: file.size }); }, 60);
+        }, 20);
+      });
+      pr.abort = () => { call.aborted = true; const e = new Error('abgebrochen'); e.name = 'AbortError'; rej(e); };
+      return pr;
+    };
+  });
+  w.fetch = async (url, o) => {
+    const body = o && o.body ? JSON.parse(o.body) : null;
+    fetches.push({ url, body, secret: o && o.headers && o.headers['X-Screen-Secret'] });
+    return { ok: true, json: async () => (/keep/.test(url) ? { dir: 'videos/fotosalat-2026-12-22-2000', files: body.items.length } : {}) };
+  };
+  const drops = () => [].concat(...fetches.filter(f => /\/api\/clips\/drop$/.test(f.url)).map(f => f.body.clips));
+  const videoInput = (p) => p.q('input[type=file][accept="video/*"][data-clip]');
+  async function film(p, f) {
+    const pw = p.dom.window;
+    p.$('fsFilm').click();
+    Object.defineProperty(videoInput(p), 'files', { value: [f || { name: 'clip.mov', type: '', size: 5e6 }], configurable: true });
+    videoInput(p).dispatchEvent(new pw.Event('change'));
+    await sleep(20);
+  }
+
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
+  p1.send({ t: 'shellConfig', game: 'fotosalat', cfg: { spiel: 'film' } }); await sleep(60);
+  check(/Jeder eigene Aufgabe/.test(p1.$('gameSettings').textContent) && /Reihum Regie/.test(p1.$('gameSettings').textContent) && /Zeit pro Foto\/Video/.test(p1.$('gameSettings').textContent), 'Filmdreh: the lobby shows how the tasks go round');
+  await start({ spiel: 'film', dreh: 'eigene', runden: 1, zeit: 180, wertung: 'an' });
+  check(st().phase.kind === 'vshoot' && [p1, p2, p4].every(p => p.shown('fsRow') && p.shown('fsFilm') && !p.shown('fsShoot')), 'a video button instead of the photo button');
+  const caps = [p1, p2, p4].map(p => p.$('fsCap').textContent);
+  check(new Set(caps).size === 3 && caps.every(c => c.length > 12) && caps[0] === '„' + w.FotoVideoTasks[st().phase.tasks[p1.id]] + '“', 'everybody reads their own task');
+  check(videoInput(p1).getAttribute('capture') === 'environment' && videoInput(p1).accept === 'video/*', 'the camera app opens for a video, with the back camera');
+  await film(p2, { name: 'riesig.mp4', type: 'video/mp4', size: 300 * 1048576 });
+  check(/zu groß/.test(p2.$('fsSub').textContent) && uploads.length === 0, 'a giant video is refused on the phone, nothing is sent');
+  await film(p1);
+  check(uploads.length === 1 && uploads[0].o.type === 'video/quicktime' && uploads[0].o.id === p1.id && uploads[0].o.secret === 'phone-secret-' + p1.id,
+    'the clip goes to the server as it is, a .mov without a type as QuickTime, with the phone\'s id and secret');
+  check(/Wird gesendet/.test(p1.$('fsFilm').textContent) && p1.$('fsFilm').disabled, 'the button shows the upload');
+  await until(() => dbg().game.uploads(w.performance.now()).some(u => u.id === p1.id && u.p === 0.5), 1000, 'the TV sees how far the upload is');
+  check(/50 %/.test(p1.$('fsFilm').textContent), 'so does the phone');
+  await until(() => st().phase.shots[p1.id] !== undefined, 2000, 'the clip arrives');
+  await sleep(30);
+  const ref1 = st().phase.shots[p1.id];
+  check(dbg().vids[ref1].clip === 'clip-c1-1' && /Clip ist da/.test(p1.$('fsFilm').textContent) && dbg().game.uploads(w.performance.now()).length === 0, 'the TV knows the clip by its name; the phone says it is there');
+  p1.send({ t: 'fsClip', clip: 'clip-c1-1', key: st().at }); await sleep(30);
+  check(st().phase.shots[p1.id] === ref1, 'the same clip name again (the phone did not hear it arrived) changes nothing');
+  await film(p1);
+  await until(() => st().phase.shots[p1.id] !== ref1, 2000, 'a retake arrives');
+  check(!dbg().vids[ref1] && drops().includes('clip-c1-1') && fetches.every(f => f.secret === 'screen-secret-1'), 'it replaces the first, which the server drops (asked with the screen\'s secret)');
+  p2.behave = ['fail'];
+  await film(p2); await sleep(150);
+  check(p2.shown('fsResend') && /WLAN/.test(p2.$('fsSub').textContent) && st().phase.shots[p2.id] === undefined && !p2.$('fsFilm').disabled, 'a failed upload: the phone says so and offers to send it again');
+  p2.$('fsResend').click();
+  await until(() => st().phase.shots[p2.id] !== undefined, 2000, 'sent again: the clip arrives');
+  p4.send({ t: 'fsClip', clip: '../../server.js' }); p4.send({ t: 'fsClip', clip: 'zu-spaet', key: st().at - 1 }); await sleep(30);
+  check(st().phase.shots[p4.id] === undefined && drops().includes('zu-spaet') && !drops().includes('../../server.js'), 'a forged clip name is ignored, a late clip dropped on the server');
+  await film(p4);
+  await until(() => st().phase.kind === 'kino', 3000, 'everybody has a clip: the cinema');
+  await sleep(40);
+  const kn = st().phase, it0 = kn.items[0], clipOwner = [p1, p2, p4].find(p => p.id === it0.id), fans = [p1, p2, p4].filter(p => p !== clipOwner);
+  check(kn.items.length === 3 && kn.step === 0 && fans.every(p => /Kino/.test(p.$('fsText').textContent)) && /läuft/.test(clipOwner.$('fsText').textContent) && !p1.shown('fsLaugh') && !p1.shown('fsRow'),
+    'the cinema: every phone knows whose clip comes, no 😂 during its title');
+  check(dbg().vids[it0.ref].el && dbg().vids[it0.ref].el.getAttribute('src') === 'clips/' + dbg().vids[it0.ref].clip && dbg().vids[kn.items[1].ref].el, 'the TV loads the clip from the server, and the next one already');
+  await until(() => st().phase.step === 1, 2000, 'after the title it plays');
+  await sleep(40);
+  const el0 = dbg().vids[it0.ref].el;
+  check(el0.playbackRate === 1 && [p1, p2, p4].every(p => p.shown('fsLaugh')), 'at normal speed; everybody can laugh');
+  fans[0].$('fsLaugh').click(); fans[0].$('fsLaugh').click(); clipOwner.$('fsLaugh').click(); await sleep(50);
+  check(it0.laughs.length === 1 && st().score[clipOwner.id] === 1 && fans[0].$('fsLaugh').classList.contains('on'), 'a laugh from somebody else is a point, once; your own only flies');
+  check(p1.qa('#fsOpts .btn[data-kino]').length === 2 && !p2.qa('#fsOpts .btn[data-kino]').length, 'the host has 🔁 and 🐢');
+  p1.q('#fsOpts .btn[data-kino="slow"]').click(); await sleep(60);
+  check(st().phase.slow && st().phase.plays === 1 && el0.playbackRate === 0.5 && el0.preservesPitch === false, '🐢: once more at half speed, with the deep voices');
+  el0.dispatchEvent(new w.Event('ended')); await sleep(50);
+  check(st().phase.step === 2 && /Nächster Clip/.test(p1.$('fsNext').textContent), 'the clip has played to its end: the host can go on');
+  check(w.eval('active.canSave()') === true && w.eval('active.saveLabel()') === '💾 Clips auf diesem Computer speichern', '💾 offers the clips');
+  p1.q('#fsOpts .btn[data-kino="again"]').click(); await sleep(60);
+  check(st().phase.step === 1 && !st().phase.slow && el0.playbackRate === 1 && el0.preservesPitch === true, '🔁: once more at normal speed');
+  p1.$('fsNext').click(); await sleep(60);
+  check(st().phase.i === 1 && st().phase.step === 0 && !dbg().vids[it0.ref].el, 'the next clip; the shown one is unloaded');
+  w.eval('active.save()'); await sleep(60);
+  const keep = fetches.find(f => /\/api\/clips\/keep$/.test(f.url));
+  check(keep && keep.body.items.length === 3 && keep.body.items.every(x => /^clip-/.test(x.clip) && x.name.length > 5) && dbg().kept.size === 3 && /3 Clips gespeichert in videos\//.test(w.eval('banner')),
+    '💾: the server keeps all three clips, the TV says where');
+  p1.$('fsNext').click(); await sleep(60); p1.$('fsNext').click(); await sleep(80);
+  check(st().phase.kind === 'over' && /Computer/.test(p1.$('fsSub').textContent), 'the end; the host is told 💾 keeps the clips on the computer');
+  const nDrop = drops().length;
+  p1.$('fsAgain').click(); await sleep(80);
+  check(drops().length === nDrop && st().phase.kind === 'vshoot', 'play again: the kept clips stay on the server');
+
+  // ---- Reihum Regie ----
+  p1.$('abortBtn').click(); p1.$('abortBtn').click(); await sleep(150);
+  await start({ spiel: 'film', dreh: 'reihum', runden: 1, zeit: 180, wertung: 'aus' });
+  const dir = st().phase.dir, dp = [p1, p2, p4].find(p => p.id === dir), actors = [p1, p2, p4].filter(p => p !== dp);
+  check(st().phase.kind === 'vdreh' && /Du führst Regie/.test(dp.$('fsText').textContent) && dp.shown('fsFilm'), 'Reihum Regie: one phone directs and films');
+  check(actors.every(p => !p.shown('fsRow') && /führt Regie/.test(p.$('fsText').textContent) && /Spiel mit/.test(p.$('fsSub').textContent) && p.$('fsCap').textContent === dp.$('fsCap').textContent),
+    'the others act: the same task, no video button');
+  actors[0].send({ t: 'fsClip', clip: 'fremder-clip', key: st().at }); await sleep(30);
+  check(st().phase.shots[actors[0].id] === undefined && drops().includes('fremder-clip'), 'an actor\'s clip is refused and dropped');
+  await film(dp);
+  await until(() => st().phase.kind === 'kino', 3000, 'the director\'s clip: right away the cinema');
+  await sleep(40);
+  check(st().phase.items.length === 1 && /Deine Regie läuft/.test(dp.$('fsText').textContent) && /Regie: /.test(actors[0].$('fsSub').textContent), 'with that one clip');
+  p1.$('fsNext').click(); await sleep(60);
+  check(st().phase.kind === 'vdreh' && st().phase.dir !== dir && st().phase.turn === 2, 'the next director');
+
+  }
   // ---- everybody leaves ----
   for (const l of ['c2', 'c4']) bus.disconnect(l);
   await sleep(80);

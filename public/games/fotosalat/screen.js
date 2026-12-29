@@ -1,16 +1,31 @@
 // ============ Screen-Modul: FOTOSALAT ============
-// Mini-Spiele mit der Handy-Kamera: Nachmachen, Zoom-Rätsel, Schnitzeljagd, Mini-Lächeln, Kleinster Mund. Die Regeln (wer bekommt welches Bild,
+// Mini-Spiele mit der Handy-Kamera: Nachmachen, Zoom-Rätsel, Schnitzeljagd, Mini-Lächeln, Kleinster Mund, Filmdreh. Die Regeln (wer bekommt welches Bild,
 // wann geht es weiter, Herzen und Punkte) stehen in rules.js und laufen in Node. Diese Datei hält die Fotos,
 // spricht mit den Handys und malt die Bühne. Fotos liegen nur hier im Speicher und sind nach dem Spiel weg.
+// Videos (Filmdreh) liegen auf dem Server (clip-store.js): die Handys laden sie dort hoch, hier kommt nur ihr Name an,
+// und der Fernseher spielt sie von dort ab, ins Canvas gemalt. Nach dem Spiel löscht er sie, außer jemand tippt 💾.
 registerGame({ key: 'fotosalat', screen: function () {
   const W = 960, H = 600;
+  // a click or key press on the TV lets the browser play sound (see play): remember when the last one was
+  if (!window.__fsGestureHook) {
+    window.__fsGestureHook = true;
+    ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { window.__fsGesture = performance.now(); }, true));
+  }
   const MAX_URL = 600000;             // a photo message longer than this is refused (a phone sends about 30 to 130 KB)
-  const GAMES = { nachmachen: '🖼️ Nachmachen', zoom: '🔍 Zoom-Rätsel', jagd: '🏃 Schnitzeljagd', laecheln: '🙂 Mini-Lächeln', mund: '👄 Kleinster Mund', mix: '🎁 Bunte Tüte' };
+  const GAMES = { nachmachen: '🖼️ Nachmachen', zoom: '🔍 Zoom-Rätsel', jagd: '🏃 Schnitzeljagd', laecheln: '🙂 Mini-Lächeln', mund: '👄 Kleinster Mund', film: '🎬 Filmdreh', mix: '🎁 Bunte Tüte' };
+  const DREH = { eigene: 'jeder seine Aufgabe', gleich: 'alle dieselbe Aufgabe', reihum: 'Reihum Regie' };
   const FLICKER_MS = 700;             // Mini-Lächeln: the TV switches between straight face and smile this often
+  const PLAY_MAX_S = 40;              // Filmdreh: a clip plays this many seconds at most (who filmed two minutes gets the start)
+  const SLOW = 0.5;                   // 🐢: half speed, and the voices an octave down
+  const LAUGH_GAP_MS = 250;           // 😂 from one phone flies over the TV at most this often
+  const CLIP_ID = /^[A-Za-z0-9_-]{1,64}$/;
+  const VIDEO = ['vshoot', 'vdreh', 'kino'];
   const FONT = (px, w) => (w || 'bold') + ' ' + px + 'px system-ui,sans-serif';
   const ms = () => performance.now();
 
-  let R = null, ART = [], TASKS = [], game = null, cfg = {}, started = false;
+  let R = null, ART = [], TASKS = [], VTASKS = [], game = null, cfg = {}, started = false;
+  // Filmdreh: clips by handle → { clip (its name on the server), url, el (the <video>, while the cinema needs it), failed }
+  let vids = {}, kept = new Set(), playing = '', cur = null, noSound = false, noSoundAt = 0, saving = false, lastLaugh = {};
   let pics = {}, nextRef = 0, artImgs = {}, names = {}, colors = {};
   let sentRev = -1, sentTpl = {}, seenKey = '', reported = false, floaters = [];
 
@@ -31,7 +46,7 @@ registerGame({ key: 'fotosalat', screen: function () {
   // `key` names the phase, `tok` the very moment the host's ⏭ is meant for (phase, pair, step, riddle solved).
   // Photos and taps carry them back: a photo for a phase that is over, or a ⏭ that arrives twice (a double tap,
   // or several taps a phone held back while its connection came back), must not land in the next phase.
-  const tokNow = () => { const st = game.state, ph = st.phase; return st.at + ':' + (ph.i || 0) + ':' + (ph.step || 0) + ':' + (ph.solved ? 1 : 0); };
+  const tokNow = () => { const st = game.state, ph = st.phase; return st.at + ':' + (ph.i || 0) + ':' + (ph.step || 0) + ':' + (ph.solved ? 1 : 0) + (ph.kind === 'kino' ? ':' + ph.plays : ''); };
   function sendState(id, fresh) {
     const v = game.view(id, ms()), m = Object.assign({}, v, { t: 'fsState', host: id === hostId(), key: game.state.at, tok: tokNow() });
     if (v.tpl) {
@@ -42,7 +57,7 @@ registerGame({ key: 'fotosalat', screen: function () {
         if ((fresh || sentTpl[id] !== v.tpl.pose) && pics[v.tpl.pose]) { sentTpl[id] = v.tpl.pose; ac.message(id, { t: 'fsTpl', url: pics[v.tpl.pose].url }); }
       }
     }
-    if (v.task !== undefined) m.task = TASKS[v.task];
+    if (v.task !== undefined) m.task = (VIDEO.includes(v.phase) ? VTASKS : TASKS)[v.task];
     if (v.options) m.options = v.options.map(p => ({ id: p, name: nm(p) }));
     if (v.by !== undefined) m.byName = nm(v.by);
     if (v.solved) m.solvedName = nm(v.solved);
@@ -52,9 +67,78 @@ registerGame({ key: 'fotosalat', screen: function () {
   const sendAll = () => { remember(); game.state.players.forEach(id => sendState(id)); };
 
   function newGame() {
-    game = R.create({ ids: game ? game.state.players : [], cfg, arts: ART.length, tasks: TASKS.length, seed: Math.floor(Math.random() * 1e9) });
+    game = R.create({ ids: game ? game.state.players : [], cfg, arts: ART.length, tasks: TASKS.length, vtasks: VTASKS.length, seed: Math.floor(Math.random() * 1e9) });
     pics = {}; sentTpl = {}; sentRev = -1; seenKey = ''; reported = false; floaters = [];
+    forgetClips();
   }
+
+  // ---------- Clips (Filmdreh) ----------
+  // the server keeps them; the TV asks it to drop what is no longer needed (only the screen may, with its secret)
+  function serverDrop(ids) {
+    ids = ids.filter(Boolean);
+    if (!ids.length || !window.fetch || typeof ac === 'undefined' || !ac._screenSecret) return;
+    fetch('/api/clips/drop', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Screen-Secret': ac._screenSecret }, body: JSON.stringify({ clips: ids }) }).catch(() => {});
+  }
+  const clipUrl = (clip) => (window.__fotoClipUrl ? window.__fotoClipUrl(clip) : 'clips/' + encodeURIComponent(clip));
+  function storeClip(clip) { const ref = ++nextRef; vids[ref] = { clip, url: clipUrl(clip), el: null, failed: false }; return ref; }
+  function unload(v) {
+    if (!v || !v.el) return;
+    if (cur === v.el) cur = null;
+    try { v.el.pause(); v.el.removeAttribute('src'); v.el.load(); } catch (e) {}
+    v.el = null;
+  }
+  function dropClip(ref) { const v = vids[ref]; if (!v) return; unload(v); delete vids[ref]; if (!kept.has(v.clip)) serverDrop([v.clip]); }
+  function forgetClips() {
+    Object.values(vids).forEach(unload);
+    serverDrop(Object.values(vids).map(v => v.clip).filter(c => !kept.has(c)));
+    vids = {}; kept = new Set(); playing = ''; cur = null; lastLaugh = {};
+  }
+  // the <video> of a clip, made when the cinema needs it (and for the next clip, so it loads during this one)
+  function videoOf(ref) {
+    const v = vids[ref];
+    if (!v) return null;
+    if (!v.el) {
+      const el = document.createElement('video');
+      el.playsInline = true; el.setAttribute('playsinline', ''); el.preload = 'auto';
+      el.addEventListener('ended', () => { const ph = game && game.state.phase; if (ph && ph.kind === 'kino' && ph.items[ph.i].ref === ref) game.ended(ms()); });
+      el.addEventListener('error', () => { v.failed = true; });
+      el.src = v.url;
+      v.el = el;
+    }
+    return v.el;
+  }
+  const pitch = (el, keep) => { try { el.preservesPitch = keep; el.mozPreservesPitch = keep; el.webkitPreservesPitch = keep; } catch (e) {} };
+  function play(el, slow) {
+    cur = el;
+    try { el.pause(); el.currentTime = 0; } catch (e) {}
+    el.playbackRate = slow ? SLOW : 1;
+    pitch(el, !slow);                    // slow motion with the deep voice: half speed is an octave down
+    el.muted = sfx.muted || noSound;
+    const p = el.play();
+    // a TV nobody has clicked on yet may refuse sound: play without, and say how to get it (see render)
+    if (p && p.catch) p.catch((e) => { if (e && e.name === 'NotAllowedError' && !el.muted) { noSound = true; noSoundAt = ms(); el.muted = true; el.play().catch(() => {}); } });
+  }
+  // keeps the <video> elements in step with the cinema: start a clip, replay it, stop it after PLAY_MAX_S
+  function syncVideo(now) {
+    const st = game.state, ph = st.phase;
+    if (ph.kind !== 'kino') { if (playing || cur) { Object.values(vids).forEach(unload); playing = ''; } return; }
+    const it = ph.items[ph.i], v = vids[it.ref], el = videoOf(it.ref), nextIt = ph.items[ph.i + 1];
+    if (nextIt) videoOf(nextIt.ref);
+    // clips of earlier clips in this cinema are done: free them
+    ph.items.forEach((x, k) => { if (k < ph.i && vids[x.ref]) unload(vids[x.ref]); });
+    if (!el) return;
+    if (cur && cur !== el) { try { cur.pause(); } catch (e) {} cur = null; }
+    const key = st.at + ':' + ph.i + ':' + ph.plays;
+    if (ph.step === 1 && playing !== key) { playing = key; play(el, ph.slow); }
+    if (ph.step === 0 && !el.paused) { try { el.pause(); } catch (e) {} }
+    if (noSound && (window.__fsGesture || 0) > noSoundAt) noSound = false;   // somebody clicked or pressed a key on the TV
+    el.muted = sfx.muted || noSound;
+    if (ph.step === 1) {
+      if (el.currentTime >= PLAY_MAX_S) { try { el.pause(); } catch (e) {} game.ended(now); }
+      else if (v.failed && now - ph.stepAt > 2500) game.ended(now);     // it cannot be played here: say so a moment, then on
+    }
+  }
+  const clipItems = () => (game ? game.state.clips.filter(it => vids[it.ref]) : []);
 
   // a sound for what just happened, and the winners once
   function notice() {
@@ -65,6 +149,7 @@ registerGame({ key: 'fotosalat', screen: function () {
     else if (ph.kind === 'riddle') sfx(ph.solved ? (ph.solved.by ? 'coin' : 'sad') : 'whoosh');
     else if (ph.kind === 'mvote') sfx(ph.step === 0 ? 'whoosh' : ph.best.length ? 'fanfare' : 'sad');
     else if (ph.kind === 'judge') sfx(ph.step === 0 ? 'whoosh' : ph.step === 1 ? (ph.items[ph.i].ok ? 'coin' : 'sad') : (ph.best.length ? 'fanfare' : 'sad'));
+    else if (ph.kind === 'kino') { if (ph.step === 0) sfx('whoosh'); }
     else if (ph.kind === 'over') { sfx('fanfare'); if (!reported) { reported = true; const w = game.winners(); if (w.length) reportWinners(w); } }
     else sfx('go');
   }
@@ -91,8 +176,32 @@ registerGame({ key: 'fotosalat', screen: function () {
     if (max) fitFont(c, s, max, px); else c.font = FONT(px, weight);
     c.fillText(s, x, y);
   }
+  // a long text on up to `lines` lines around y, as large as it fits (the clip tasks are whole sentences)
+  function wrap(c, s, x, y, max, px, color, lines) {
+    const words = String(s).split(' ');
+    let size = px, rows = [];
+    for (; size >= 14; size -= 2) {
+      c.font = FONT(size); rows = [];
+      let line = '';
+      for (const w of words) { const t = line ? line + ' ' + w : w; if (c.measureText(t).width <= max || !line) line = t; else { rows.push(line); line = w; } }
+      rows.push(line);
+      if (rows.length <= lines && rows.every(r => c.measureText(r).width <= max)) break;
+    }
+    c.fillStyle = color || '#fff';
+    const lh = size * 1.18;
+    rows.forEach((r, i) => c.fillText(r, x, y + (i - (rows.length - 1) / 2) * lh));
+  }
+  // a video's current picture inside a box, whole and centred; false while there is none yet
+  function frameVideo(c, el, x, y, w, h) {
+    mat(c, x, y, w, h);
+    if (!el || el.readyState < 2 || !el.videoWidth || !el.videoHeight) return false;
+    const k = Math.min((w - 12) / el.videoWidth, (h - 12) / el.videoHeight), dw = el.videoWidth * k, dh = el.videoHeight * k;
+    try { c.drawImage(el, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); } catch (e) { return false; }
+    return true;
+  }
 
   function drawShoot(c, ph, now) {
+    if (VIDEO.includes(ph.kind)) { drawFilming(c, ph, now); return; }
     const st = game.state, T = {
       pose: ['🕺 Mach eine Pose vor!', 'Die anderen müssen sie gleich nachstellen. Je schräger, desto besser.'],
       copy: ['🖼️ Stell dein Bild nach!', 'Dein Bild steht auf dem Handy. Requisiten, Helfer, alles erlaubt.'],
@@ -115,6 +224,68 @@ registerGame({ key: 'fotosalat', screen: function () {
       text(c, done ? '✅' : (Math.floor(now / 500) % 2 ? '📷' : '📸'), x + tw / 2, 462, 30);
       text(c, nm(id), x + tw / 2, 503, 18, done ? '#10141a' : '#fff', 'bold', tw - 12);
     });
+  }
+
+  // Filmdreh: who films what, and how far everybody's upload is
+  function drawFilming(c, ph, now) {
+    const st = game.state, up = {};
+    const T = ph.kind === 'vdreh' ? ['🎬 Regie: ' + nm(ph.dir) + (ph.turns > 1 ? '  (' + ph.turn + ' von ' + ph.turns + ')' : ''), '']
+      : ph.tasks ? ['🎬 Filmdreh! Jeder hat seine Aufgabe auf dem Handy', 'Holt euch Helfer und filmt ein paar Sekunden. Danach ist Kino.'] : ['🎬 Alle filmen:', ''];
+    game.uploads(now).forEach(u => { up[u.id] = u.p; });
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    text(c, T[0], W / 2, 120, 40, ph.kind === 'vdreh' ? col(ph.dir) : '#fff', 'bold', W - 80);
+    if (ph.task !== undefined) wrap(c, '„' + VTASKS[ph.task] + '“', W / 2, 215, W - 100, 48, '#ffd60a', 2);
+    else text(c, T[1], W / 2, 185, 20, 'rgba(255,255,255,.7)', 'normal', W - 80);
+    if (ph.kind === 'vdreh') text(c, 'Alle anderen spielen mit! ' + nm(ph.dir) + ' filmt mit dem Handy.', W / 2, 288, 20, 'rgba(255,255,255,.7)', 'normal', W - 80);
+    if (ph.waiting) text(c, '📤 Die Zeit ist um. Wir warten noch auf die Uploads …', W / 2, 345, 26, '#fff', 'bold', W - 80);
+    else { const left = Math.max(0, Math.ceil((ph.until - now) / 1000)); text(c, String(left), W / 2, 350, 80, left <= 10 ? '#ff6b5e' : '#fff'); }
+    const ids = ph.kind === 'vdreh' ? [ph.dir] : st.players, n = ids.length, tw = Math.min(150, (W - 40) / Math.max(1, n) - 10), x0 = (W - n * (tw + 10) + 10) / 2;
+    ids.forEach((id, i) => {
+      const done = ph.shots[id] !== undefined, x = x0 + i * (tw + 10), u = up[id];
+      rr(c, x, 430, tw, 96, 14); c.fillStyle = done && u === undefined ? col(id) : 'rgba(255,255,255,.08)'; c.fill();
+      if (u !== undefined) {           // a progress bar along the bottom of the tile
+        rr(c, x + 8, 512, tw - 16, 6, 3); c.fillStyle = 'rgba(255,255,255,.15)'; c.fill();
+        rr(c, x + 8, 512, Math.max(6, (tw - 16) * u), 6, 3); c.fillStyle = '#30d158'; c.fill();
+      }
+      text(c, u !== undefined ? '📤 ' + Math.round(u * 100) + ' %' : done ? '✅' : (Math.floor(now / 500) % 2 ? '🎥' : '🎬'), x + tw / 2, 460, u !== undefined ? 22 : 30, '#fff', 'bold', tw - 12);
+      text(c, nm(id), x + tw / 2, 492, 18, done && u === undefined ? '#10141a' : '#fff', 'bold', tw - 12);
+    });
+  }
+
+  // Filmdreh: the cinema. The task alone, then the clip big; after it the host can replay it, also in slow motion
+  function drawKino(c, ph, now) {
+    const it = ph.items[ph.i], v = vids[it.ref], el = v && v.el, task = VTASKS[it.task] || '';
+    const who = (game.cfg.dreh === 'reihum' ? '🎬 Regie: ' : '🎥 gefilmt von ') + nm(it.id);
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (ph.items.length > 1) text(c, '🍿 Clip ' + (ph.i + 1) + ' von ' + ph.items.length, W - 110, 40, 18, 'rgba(255,255,255,.6)', 'normal');
+    if (ph.step === 0) {
+      text(c, '🍿 Kino!', W / 2, 150, 34, 'rgba(255,255,255,.75)');
+      wrap(c, '„' + task + '“', W / 2, 270, W - 100, 54, '#ffd60a', 3);
+      text(c, who, W / 2, 400, 28, col(it.id), 'bold', W - 80);
+      const k = clamp((now - ph.stepAt) / R.TITLE_MS, 0, 1);
+      rr(c, W / 2 - 150, 450, 300, 8, 4); c.fillStyle = 'rgba(255,255,255,.12)'; c.fill();
+      rr(c, W / 2 - 150, 450, Math.max(8, 300 * k), 8, 4); c.fillStyle = '#ffd60a'; c.fill();
+      return;
+    }
+    const x = 30, y = 70, w = W - 60, h = 440;
+    const shown = frameVideo(c, el, x, y, w, h);
+    if (v && v.failed) wrap(c, '⚠️ Dieser Clip lässt sich auf diesem Fernseher nicht abspielen.', W / 2, y + h / 2, w - 80, 26, '#fff', 2);
+    else if (!shown) text(c, '⏳ Lädt …', W / 2, y + h / 2, 34, 'rgba(255,255,255,.6)');
+    if (ph.slow && ph.step === 1) {
+      c.font = FONT(20); const tw = c.measureText('🐢 Zeitlupe').width + 26;
+      rr(c, x + 14, y + 14, tw, 38, 19); c.fillStyle = '#ffd60a'; c.fill();
+      c.textAlign = 'left'; text(c, '🐢 Zeitlupe', x + 27, y + 34, 20, '#10141a'); c.textAlign = 'center';
+    }
+    if (ph.step === 2 && shown) { c.fillStyle = 'rgba(0,0,0,.35)'; rr(c, x, y, w, h, 14); c.fill(); }
+    if (ph.step === 2) text(c, '🔁 Nochmal?  🐢 In Zeitlupe?', W / 2, y + h / 2, 40, '#fff');
+    text(c, '„' + task + '“', W / 2, y + h + 26, 20, '#ffd60a', 'bold', W - 300);
+    c.textAlign = 'left'; text(c, who, x, y + h + 56, 18, col(it.id), 'bold', 420);
+    c.textAlign = 'right'; text(c, it.laughs.length ? '😂 ' + it.laughs.length : '', x + w, y + h + 56, 22);
+    c.textAlign = 'center';
+    floaters = floaters.filter(f => now - f.at < 1600);
+    floaters.forEach(f => { const k = (now - f.at) / 1600; c.globalAlpha = 1 - k; text(c, '😂', f.x, y + h - 30 - k * 300 + Math.sin(k * 9 + f.x) * 8, 48); });
+    c.globalAlpha = 1;
+    if (noSound && ph.step === 1) text(c, '🔇 Für Ton einmal auf den Fernseher klicken oder eine Taste drücken', W / 2, y + h - 22, 16, '#fff', 'bold', w - 40);
   }
 
   function drawShow(c, ph, now) {
@@ -265,7 +436,8 @@ registerGame({ key: 'fotosalat', screen: function () {
     // a strip of what was photographed
     const refs = Object.keys(pics).map(Number).filter(r => ready(pics[r].img)).slice(-7), n = refs.length, s = Math.min(120, (W - 60) / Math.max(1, n) - 10);
     refs.forEach((r, i) => frame(c, pics[r].img, (W - n * (s + 10) + 10) / 2 + i * (s + 10), Math.max(y, 330), s, s));
-    text(c, '⭐ Host kann am Handy nochmal starten · 💾 oben speichert die Fotos', W / 2, H - 50, 17, 'rgba(255,255,255,.6)', 'normal');
+    if (!n && st.clips.length) text(c, '🎬 ' + st.clips.length + (st.clips.length === 1 ? ' Clip' : ' Clips') + ' gedreht', W / 2, Math.max(y, 330) + 40, 34, '#fff');
+    text(c, '⭐ Host kann am Handy nochmal starten · ' + (st.clips.length ? '💾 legt die Clips auf diesem Computer ab' : '💾 oben speichert die Fotos'), W / 2, H - 50, 17, 'rgba(255,255,255,.6)', 'normal');
   }
 
   function draw(now) {
@@ -273,17 +445,18 @@ registerGame({ key: 'fotosalat', screen: function () {
     c.fillStyle = '#15131f'; c.fillRect(0, 0, W, H);
     c.textAlign = 'left'; c.textBaseline = 'middle';
     text(c, '📸 Fotosalat', 18, 28, 22);
-    text(c, GAMES[game.cfg.spiel] + (ph.round ? ' · Runde ' + ph.round + ' von ' + st.rounds : ''), 18, 54, 15, 'rgba(255,255,255,.6)', 'normal');
+    text(c, GAMES[game.cfg.spiel] + (game.cfg.spiel === 'film' ? ', ' + DREH[game.cfg.dreh] : '') + (ph.round ? ' · Runde ' + ph.round + ' von ' + st.rounds : ''), 18, 54, 15, 'rgba(255,255,255,.6)', 'normal');
     if (ph.kind === 'show') drawShow(c, ph, now);
     else if (ph.kind === 'gallery') drawGallery(c, ph);
     else if (ph.kind === 'riddle') drawRiddle(c, ph, now);
     else if (ph.kind === 'judge') drawJudge(c, ph, now);
     else if (ph.kind === 'mvote') drawMouth(c, ph, now);
+    else if (ph.kind === 'kino') drawKino(c, ph, now);
     else if (ph.kind === 'over') drawOver(c);
     else drawShoot(c, ph, now);
     if (ph.kind !== 'over') {
       c.textAlign = 'right'; c.textBaseline = 'middle';
-      text(c, ['show', 'gallery', 'riddle', 'judge', 'mvote'].includes(ph.kind) ? 'Host tippt am Handy weiter ⏭' : 'Host kann am Handy weitermachen ⏭ oder abbrechen ✕', W - 14, H - 14, 13, 'rgba(255,255,255,.55)', 'normal');
+      text(c, ph.kind === 'kino' ? 'Host am Handy: ⏭ weiter · 🔁 nochmal · 🐢 Zeitlupe' : ['show', 'gallery', 'riddle', 'judge', 'mvote'].includes(ph.kind) ? 'Host tippt am Handy weiter ⏭' : 'Host kann am Handy weitermachen ⏭ oder abbrechen ✕', W - 14, H - 14, 13, 'rgba(255,255,255,.55)', 'normal');
     }
   }
 
@@ -315,18 +488,35 @@ registerGame({ key: 'fotosalat', screen: function () {
     return cv2;
   }
 
+  // 💾 for the clips: the server copies them into videos/ next to the game (only those not kept yet)
+  async function keepClips() {
+    const items = clipItems().filter(it => !kept.has(vids[it.ref].clip));
+    if (!items.length) { if (!loaded().length) setBanner('💾 Die Clips sind schon gespeichert.', 4000); return; }
+    if (!window.fetch || typeof ac === 'undefined' || !ac._screenSecret) { setBanner('💾 Clips speichern geht nur mit dem Server.', 5000); return; }
+    saving = true;
+    try {
+      const r = await fetch('/api/clips/keep', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Screen-Secret': ac._screenSecret },
+        body: JSON.stringify({ title: 'Fotosalat', items: items.map(it => ({ clip: vids[it.ref].clip, name: nm(it.id) + ' ' + (VTASKS[it.task] || '').slice(0, 40) })) }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d && d.error);
+      items.forEach(it => kept.add(vids[it.ref].clip));
+      setBanner('💾 ' + d.files + (d.files === 1 ? ' Clip' : ' Clips') + ' gespeichert in ' + d.dir, 9000);
+    } catch (e) { setBanner('💾 Die Clips ließen sich nicht speichern 😢', 6000); }
+    saving = false;
+  }
+
   return {
     acceptsJoin: true,            // who comes later takes photos from the running round on
     start(ids, config) {
-      R = window.FotoRules; ART = window.FotoArt || []; TASKS = window.FotoTasks || [];
-      if (!R || !ART.length || !TASKS.length) { endToLobby('Fotosalat konnte nicht geladen werden 😢'); return; }
+      R = window.FotoRules; ART = window.FotoArt || []; TASKS = window.FotoTasks || []; VTASKS = window.FotoVideoTasks || [];
+      if (!R || !ART.length || !TASKS.length || !VTASKS.length) { endToLobby('Fotosalat konnte nicht geladen werden 😢'); return; }
       cfg = config || {};
       game = null; newGame();
       ids.forEach(id => game.join(id));
       game.start(ms());
       started = true;
     },
-    stop() { started = false; pics = {}; },
+    stop() { started = false; pics = {}; forgetClips(); },
     onConnect(id) { if (started) game.join(id); },
     onDisconnect(id) {
       if (!started || !game.state.players.includes(id)) return;
@@ -345,6 +535,22 @@ registerGame({ key: 'fotosalat', screen: function () {
         const ref = store(d.url), r = game.photo(id, ref, now);
         if (!r.ok) delete pics[ref]; else { if (r.old !== undefined) delete pics[r.old]; sfx('pop'); }
       }
+      else if (d.t === 'fsClip') {
+        if (typeof d.clip !== 'string' || !CLIP_ID.test(d.clip)) return;
+        if (d.key !== undefined && d.key !== game.state.at) { serverDrop([d.clip]); sendState(id); return; }   // meant for a phase that is over
+        const ph = game.state.phase, had = ph.shots && vids[ph.shots[id]];
+        if (had && had.clip === d.clip) { sendState(id); return; }           // the same clip again: the phone did not hear it arrived
+        const ref = storeClip(d.clip), r = game.clip(id, ref, now);
+        if (!r.ok) { dropClip(ref); sendState(id); } else { if (r.old !== undefined) dropClip(r.old); sfx('pop'); }
+      }
+      else if (d.t === 'fsUp') { if (d.key === undefined || d.key === game.state.at) game.upload(id, +d.p, now); }
+      else if (d.t === 'fsLaugh') {
+        const ph = game.state.phase;
+        if ((d.key !== undefined && d.key !== game.state.at) || ph.kind !== 'kino' || (d.i !== undefined && d.i !== ph.i + 1)) return;
+        const r = game.laugh(id);
+        if (r && now - (lastLaugh[id] || -1e9) >= LAUGH_GAP_MS) { lastLaugh[id] = now; floaters.push({ at: now, x: 80 + Math.random() * (W - 160) }); if (r === 'point') sfx('tick'); }
+      }
+      else if (d.t === 'fsKino' && host) { if (d.tok === undefined || d.tok === tokNow()) game.replay(d.what === 'slow', now); }
       else if (d.t === 'fsFocus') { if (d.key === undefined || d.key === game.state.at) game.focus(id, +d.x, +d.y); }
       else if (d.t === 'fsHeart') { if ((d.tok === undefined || d.tok === tokNow()) && game.heart(id)) { sfx('tick'); floaters.push({ at: now, x: 560 + Math.random() * 290 }); } }
       else if (d.t === 'fsVote') { if ((d.key === undefined || d.key === game.state.at) && game.vote(id, d.id | 0, now)) sfx('tick'); }
@@ -357,11 +563,16 @@ registerGame({ key: 'fotosalat', screen: function () {
       if (!started) return;
       const now = ms();
       game.step(now);
+      syncVideo(now);
       if (game.state.rev !== sentRev) { sentRev = game.state.rev; notice(); sendAll(); }
       draw(now);
     },
-    canSave() { return started && album().length > 0 && ['show', 'gallery', 'riddle', 'judge', 'mvote', 'over'].includes(game.state.phase.kind); },
-    save() { if (!loaded().length) return; const a = document.createElement('a'); a.href = buildCanvas().toDataURL('image/jpeg', 0.9); a.download = 'fotosalat.jpg'; a.click(); },
-    _debug() { return { game, state: game && game.state, pics, album, buildCanvas }; }
+    canSave() { return started && !saving && (album().length > 0 || clipItems().length > 0) && ['show', 'gallery', 'riddle', 'judge', 'mvote', 'kino', 'over'].includes(game.state.phase.kind); },
+    saveLabel() { const p = album().length > 0, v = clipItems().length > 0; return p && v ? '💾 Fotos + Clips speichern' : v ? '💾 Clips auf diesem Computer speichern' : '💾 Fotos als Bild speichern'; },
+    save() {
+      if (loaded().length) { const a = document.createElement('a'); a.href = buildCanvas().toDataURL('image/jpeg', 0.9); a.download = 'fotosalat.jpg'; a.click(); }
+      if (clipItems().length) keepClips();
+    },
+    _debug() { return { game, state: game && game.state, pics, vids, kept, album, buildCanvas, clipItems, noSound: () => noSound }; }
   };
 }});
